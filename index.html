@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PRAJWAL — India's Payment for Every Visitor</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #0A0F2C; color: #fff; }
+
+    nav {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 20px 40px; border-bottom: 1px solid #1E2A45;
+    }
+    .logo { font-size: 24px; font-weight: 800; color: #FFB800; letter-spacing: 4px; }
+    .logo span { color: #fff; font-size: 11px; display: block; letter-spacing: 2px; font-weight: 400; margin-top: -4px; }
+    .nav-link { color: #8892A4; text-decoration: none; font-size: 14px; }
+
+    .hero {
+      text-align: center; padding: 80px 20px 60px;
+      background: radial-gradient(ellipse at top, #1a2a5e 0%, #0A0F2C 60%);
+    }
+    .badge {
+      display: inline-block; background: #FFB80022; color: #FFB800;
+      border: 1px solid #FFB80044; padding: 6px 16px; border-radius: 20px;
+      font-size: 12px; letter-spacing: 2px; margin-bottom: 24px;
+    }
+    .hero h1 { font-size: 48px; font-weight: 800; line-height: 1.2; margin-bottom: 16px; }
+    .hero h1 span { color: #FFB800; }
+    .hero p { font-size: 18px; color: #8892A4; max-width: 540px; margin: 0 auto 40px; line-height: 1.6; }
+
+    .cta-row { display: flex; gap: 16px; justify-content: center; flex-wrap: wrap; }
+    .btn-primary {
+      background: #FFB800; color: #0A0F2C; padding: 14px 32px;
+      border-radius: 12px; font-weight: 700; font-size: 16px;
+      text-decoration: none; display: inline-block;
+    }
+    .btn-secondary {
+      border: 2px solid #FFB800; color: #FFB800; padding: 14px 32px;
+      border-radius: 12px; font-weight: 700; font-size: 16px;
+      text-decoration: none; display: inline-block;
+    }
+
+    .how { padding: 80px 20px; text-align: center; }
+    .how h2 { font-size: 36px; font-weight: 800; margin-bottom: 12px; }
+    .how p { color: #8892A4; margin-bottom: 60px; font-size: 16px; }
+    .steps { display: flex; gap: 24px; justify-content: center; flex-wrap: wrap; max-width: 900px; margin: 0 auto; }
+    .step {
+      background: #111827; border: 1px solid #1E2A45; border-radius: 20px;
+      padding: 32px 24px; width: 200px; text-align: center;
+    }
+    .step-icon { font-size: 40px; margin-bottom: 16px; }
+    .step-num { color: #FFB800; font-size: 12px; font-weight: 700; letter-spacing: 2px; margin-bottom: 8px; }
+    .step h3 { font-size: 16px; font-weight: 700; margin-bottom: 8px; }
+    .step p { color: #8892A4; font-size: 13px; line-height: 1.5; }
+
+    .pricing { padding: 80px 20px; background: #060A1A; text-align: center; }
+    .pricing h2 { font-size: 36px; font-weight: 800; margin-bottom: 12px; }
+    .pricing p { color: #8892A4; margin-bottom: 60px; }
+    .price-cards { display: flex; gap: 24px; justify-content: center; flex-wrap: wrap; }
+    .price-card {
+      background: #111827; border: 1px solid #1E2A45; border-radius: 20px;
+      padding: 40px 32px; width: 280px;
+    }
+    .price-card.featured { border-color: #FFB800; }
+    .price-label { font-size: 12px; color: #8892A4; letter-spacing: 2px; margin-bottom: 8px; }
+    .price-amount { font-size: 48px; font-weight: 800; color: #FFB800; margin-bottom: 4px; }
+    .price-desc { color: #8892A4; font-size: 14px; margin-bottom: 24px; }
+    .price-features { list-style: none; text-align: left; }
+    .price-features li { padding: 8px 0; border-bottom: 1px solid #1E2A45; font-size: 14px; color: #8892A4; }
+    .price-features li::before { content: '✓ '; color: #FFB800; }
+
+    .currencies { padding: 80px 20px; text-align: center; }
+    .currencies h2 { font-size: 36px; font-weight: 800; margin-bottom: 40px; }
+    .currency-grid { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; max-width: 600px; margin: 0 auto; }
+    .currency-pill {
+      background: #111827; border: 1px solid #1E2A45; border-radius: 40px;
+      padding: 12px 24px; font-size: 16px; display: flex; align-items: center; gap: 8px;
+    }
+
+    .about { padding: 80px 20px; background: #060A1A; text-align: center; }
+    .about h2 { font-size: 36px; font-weight: 800; margin-bottom: 16px; }
+    .about p { color: #8892A4; max-width: 600px; margin: 0 auto 16px; line-height: 1.8; font-size: 16px; }
+
+    footer {
+      text-align: center; padding: 40px 20px;
+      border-top: 1px solid #1E2A45; color: #8892A4; font-size: 13px;
+    }
+    footer a { color: #FFB800; text-decoration: none; }
+    .footer-links { display: flex; gap: 24px; justify-content: center; margin-bottom: 16px; }
+  </style>
+</head>
+<body>
+
+<nav>
+  <div class="logo">PRAJWAL<span>PAYMENT REVEALED ACROSS JOURNEYS WITH A LIGHT</span></div>
+  <a href="mailto:prateekgwip988@gmail.com" class="nav-link">Contact Us</a>
+</nav>
+
+<section class="hero">
+  <div class="badge">INDIA'S PAYMENT FOR EVERY VISITOR</div>
+  <h1>Pay at Any <span>UPI Merchant</span><br>With Your Foreign Card</h1>
+  <p>Foreign tourists can now scan any UPI QR code in India and pay in their own currency. No Indian bank account needed. Ever.</p>
+  <div class="cta-row">
+    <a href="mailto:prateekgwip988@gmail.com" class="btn-primary">Get Early Access</a>
+    <a href="#how" class="btn-secondary">How It Works</a>
+  </div>
+</section>
+
+<section class="how" id="how">
+  <h2>Dead Simple. Four Steps.</h2>
+  <p>Works at 55 million+ UPI merchants across India</p>
+  <div class="steps">
+    <div class="step">
+      <div class="step-icon">📱</div>
+      <div class="step-num">STEP 01</div>
+      <h3>Download PRAJWAL</h3>
+      <p>Available on Android. Quick digital KYC with your passport.</p>
+    </div>
+    <div class="step">
+      <div class="step-icon">📷</div>
+      <div class="step-num">STEP 02</div>
+      <h3>Scan QR Code</h3>
+      <p>Point your camera at any UPI QR code at any merchant in India.</p>
+    </div>
+    <div class="step">
+      <div class="step-icon">💱</div>
+      <div class="step-num">STEP 03</div>
+      <h3>See Your Price</h3>
+      <p>Instantly see the amount in your currency with live exchange rates.</p>
+    </div>
+    <div class="step">
+      <div class="step-icon">✅</div>
+      <div class="step-num">STEP 04</div>
+      <h3>Payment Done</h3>
+      <p>Merchant receives INR instantly. You pay in your currency.</p>
+    </div>
+  </div>
+</section>
+
+<section class="pricing" id="pricing">
+  <h2>Simple, Transparent Pricing</h2>
+  <p>No hidden fees. No surprises. Ever.</p>
+  <div class="price-cards">
+    <div class="price-card">
+      <div class="price-label">FOR TOURISTS</div>
+      <div class="price-amount">1.7%</div>
+      <div class="price-desc">per transaction — all inclusive</div>
+      <ul class="price-features">
+        <li>Live mid-market exchange rates</li>
+        <li>No monthly fees</li>
+        <li>No setup costs</li>
+        <li>No minimum transaction</li>
+        <li>Instant digital KYC</li>
+      </ul>
+    </div>
+    <div class="price-card featured">
+      <div class="price-label">FOR MERCHANTS</div>
+      <div class="price-amount">₹0</div>
+      <div class="price-desc">completely free for merchants</div>
+      <ul class="price-features">
+        <li>No app installation needed</li>
+        <li>Use your existing QR code</li>
+        <li>Receive INR as usual</li>
+        <li>Instant settlement</li>
+        <li>Zero changes required</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="currencies">
+  <h2>Supported Currencies</h2>
+  <div class="currency-grid">
+    <div class="currency-pill">🇺🇸 USD — US Dollar</div>
+    <div class="currency-pill">🇬🇧 GBP — British Pound</div>
+    <div class="currency-pill">🇪🇺 EUR — Euro</div>
+    <div class="currency-pill">🇦🇪 AED — UAE Dirham</div>
+    <div class="currency-pill">🇸🇬 SGD — Singapore Dollar</div>
+    <div class="currency-pill">🇦🇺 AUD — Australian Dollar</div>
+  </div>
+</section>
+
+<section class="about">
+  <h2>Built in Bhubaneswar. Built for the World.</h2>
+  <p>PRAJWAL is built by a solo founder from Bhubaneswar, Odisha — to solve a problem he saw every day. Foreign tourists visiting India's incredible markets, temples, and beaches — unable to pay because UPI doesn't accept international cards.</p>
+  <p>55 million merchants. Millions of tourists. One bridge missing. PRAJWAL is that bridge.</p>
+  <p><strong style="color:#FFB800;">Payment Revealed Across Journeys With A Light.</strong></p>
+</section>
+
+<footer>
+  <div class="footer-links">
+    <a href="mailto:prateekgwip988@gmail.com">Contact</a>
+    <a href="#privacy">Privacy Policy</a>
+    <a href="#terms">Terms of Service</a>
+    <a href="#refund">Refund Policy</a>
+  </div>
+  <p>© 2026 PRAJWAL. Built in Bhubaneswar, Odisha, India.</p>
+  <p style="margin-top:8px;">Payments powered by Razorpay. For support: <a href="mailto:prateekgwip988@gmail.com">prateekgwip988@gmail.com</a></p>
+</footer>
+
+</body>
+</html>
