@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, ScrollView, Animated } from 'react-native';
+import { View, Text, StyleSheet, ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { FilterPill, TransactionItem } from '../components/UI';
 import { useApp } from '../context/AppContext';
+import TransactionRow from '../components/TransactionRow';
+import { toDate, formatTime, formatDateLabel } from '../src/utils/transactions';
 
 export default function HistoryScreen() {
   const insets = useSafeAreaInsets();
@@ -20,21 +21,57 @@ export default function HistoryScreen() {
 
   const filters = ['All', 'Today', 'This Week'];
 
+  // Filter transactions based on selected filter
   const getFilteredTransactions = () => {
     if (activeFilter === 'All') return transactions;
-    if (activeFilter === 'Today') {
-      return transactions.filter(tx => tx.time.includes('Just now') || tx.time.includes('min ago'));
-    }
-    if (activeFilter === 'This Week') {
-      return transactions.filter(tx =>
-        tx.time.includes('Just now') ||
-        tx.time.includes('min ago') ||
-        tx.time.includes('hr ago') ||
-        tx.time.includes('Today') ||
-        tx.time.includes('Yesterday')
-      );
-    }
-    return transactions;
+
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6); // Last 7 days including today
+
+    return transactions.filter(tx => {
+      const txDate = toDate(tx.createdAt);
+      if (!txDate) return false;
+
+      if (activeFilter === 'Today') {
+        return txDate.toDateString() === todayStart.toDateString();
+      }
+
+      if (activeFilter === 'This Week') {
+        return txDate >= weekStart && txDate <= now;
+      }
+
+      return true;
+    });
+  };
+
+  // Group transactions by date
+  const getGroupedTransactions = () => {
+    const filtered = getFilteredTransactions();
+    const grouped = {};
+
+    filtered.forEach(tx => {
+      const dateLabel = formatDateLabel(tx.createdAt);
+      if (!grouped[dateLabel]) {
+        grouped[dateLabel] = [];
+      }
+      grouped[dateLabel].push(tx);
+    });
+
+    // Sort groups by date (newest first)
+    return Object.keys(grouped).sort((a, b) => {
+      // Convert "Today"/"Yesterday"/"DD MMM" to comparable dates
+      const dateA = a === 'Today' ? new Date() :
+                   a === 'Yesterday' ? new Date(Date.now() - 86400000) :
+                   new Date(`1 ${a} ${new Date().getFullYear()}`);
+      const dateB = b === 'Today' ? new Date() :
+                   b === 'Yesterday' ? new Date(Date.now() - 86400000) :
+                   new Date(`1 ${b} ${new Date().getFullYear()}`);
+      return dateB - dateA; // Newest first
+    }).map(dateLabel => ({
+      dateLabel,
+      transactions: grouped[dateLabel]
+    }));
   };
 
   return (
@@ -49,36 +86,40 @@ export default function HistoryScreen() {
           {/* Filter Pills */}
           <View style={styles.filterContainer}>
             {filters.map((filter) => (
-              <FilterPill
+              <TouchableOpacity
                 key={filter}
-                label={filter}
-                active={activeFilter === filter}
+                style={[styles.filterPill, activeFilter === filter && styles.filterPillActive]}
                 onPress={() => setActiveFilter(filter)}
-              />
+              >
+                <Text style={[styles.filterPillText, activeFilter === filter && styles.filterPillTextActive]}>
+                  {filter}
+                </Text>
+              </TouchableOpacity>
             ))}
           </View>
 
           {/* Transaction List */}
-          <View style={styles.transactionList}>
-            {getFilteredTransactions().map((tx) => (
-              <TransactionItem
-                key={tx.id}
-                icon={tx.emoji}
-                merchant={tx.merchant}
-                amount={`₹${tx.amount}`}
-                foreignAmount={tx.foreignAmount}
-                time={tx.time}
-                status={tx.status}
-              />
-            ))}
+          {getGroupedTransactions().length === 0 ? (
+  <View style={styles.emptyState}>
+    <Text style={styles.emptyIcon}>📜</Text>
+    <Text style={styles.emptyTitle}>No transactions found</Text>
+    <Text style={styles.emptySubtitle}>
+      Start using Prajwal to see your transactions here
+    </Text>
+  </View>
+            ) : (
+              <>
+                {getGroupedTransactions().map(({ dateLabel, transactions: txs }) => (
+                  <View key={dateLabel} style={styles.dateSection}>
+                    <Text style={styles.dateHeader}>{dateLabel}</Text>
+                    {txs.map(tx => (
+                      <TransactionRow key={tx.id} transaction={tx} />
+                    ))}
+                  </View>
+                ))}
+              </>
+            )}
           </View>
-
-          {/* Empty state */}
-          {getFilteredTransactions().length === 0 && (
-            <View style={styles.emptyState}>
-              <Text style={styles.emptyText}>No transactions found</Text>
-            </View>
-          )}
         </ScrollView>
       </Animated.View>
     </View>
@@ -120,5 +161,37 @@ const styles = StyleSheet.create({
   emptyText: {
     color: '#8892A4',
     fontSize: 16,
+  },
+  dateSection: {
+    marginBottom: 24,
+  },
+  dateHeader: {
+    color: '#8892A4',
+    fontSize: 14,
+    fontWeight: '600',
+    marginBottom: 12,
+    paddingHorizontal: 20,
+  },
+  emptyState: {
+    alignItems: 'center',
+    paddingVertical: 60,
+    paddingHorizontal: 20,
+  },
+  emptyIcon: {
+    fontSize: 48,
+    marginBottom: 16,
+    color: '#8892A4',
+  },
+  emptyTitle: {
+    color: '#FFFFFF',
+    fontSize: 18,
+    fontWeight: '700',
+    marginBottom: 8,
+  },
+  emptySubtitle: {
+    color: '#8892A4',
+    fontSize: 14,
+    textAlign: 'center',
+    maxWidth: 280,
   },
 });

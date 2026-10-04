@@ -5,6 +5,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp } from '../context/AppContext';
+import TransactionRow from '../components/TransactionRow';
 
 export default function WalletScreen() {
   const { balance, transactions, addFunds, loading } = useApp();
@@ -103,35 +104,17 @@ export default function WalletScreen() {
             </View>
           ) : (
             <View style={styles.transactionList}>
-              {transactions.map((tx) => (
-                <View key={tx.id} style={styles.transactionRow}>
-                  <View style={styles.transactionLeft}>
-                    <View style={styles.transactionTypeIcon}>
-                      {tx.type === 'topup' ? (
-                        <Text style={styles.transactionTypeIconText}>💰</Text>
-                      ) : (
-                        <Text style={styles.transactionTypeIconText}>💳</Text>
-                      )}
-                    </View>
-                    <View>
-                      <Text style={styles.transactionAmount}>{tx.type === 'topup' ? '+' : '-'}{tx.inrAmount}</Text>
-                      <Text style={styles.transactionDescription}>
-                        {tx.type === 'topup' ? 'Wallet Top-up' : tx.merchantName || 'Payment'}
-                      </Text>
-                    </View>
-                  </View>
-                  <View style={styles.transactionRight}>
-                    <Text style={styles.transactionTime}>
-                      {tx.createdAt
-                        ? new Date(tx.createdAt.seconds * 1000 + tx.createdAt.nanoseconds / 1000000).toLocaleTimeString('en-IN', {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })
-                        : 'Just now'}
-                    </Text>
-                  </View>
-                </View>
+              {transactions.slice(0, 10).map((tx) => (
+                <TransactionRow key={tx.id} transaction={tx} />
               ))}
+              {transactions.length > 10 && (
+                <TouchableOpacity
+  style={styles.viewAllLink}
+  onPress={() => navigation.navigate('MainTabs', { screen: 'History' })}
+>
+  <Text style={styles.viewAllText}>View all →</Text>
+</TouchableOpacity>
+              )}
             </View>
           )}
         </View>
@@ -250,5 +233,14 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 18,
     fontWeight: '700',
+  },
+  viewAllLink: {
+    marginTop: 12,
+    alignItems: 'center',
+  },
+  viewAllText: {
+    color: '#FFB800',
+    fontSize: 14,
+    fontWeight: '600',
   },
 });

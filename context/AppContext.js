@@ -1,10 +1,11 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import {
-  doc, collection, query, where, orderBy, onSnapshot,
+  doc, collection, query, where, onSnapshot,
   writeBatch, increment, serverTimestamp
 } from 'firebase/firestore';
 import { db } from '../src/config/firebase';
 import { useAuth } from '../src/context/AuthContext';
+import { sortTransactions } from '../src/utils/transactions';
 
 const AppContext = createContext(null);
 
@@ -44,11 +45,11 @@ export const AppProvider = ({ children }) => {
     const unsubTransactions = onSnapshot(
       query(
         collection(db, 'Transactions'),
-        where('userId', '==', user.uid),
-        orderBy('createdAt', 'desc')
+        where('userId', '==', user.uid)
       ),
       (snap) => {
-        setTransactions(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        const fetchedTransactions = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        setTransactions(sortTransactions(fetchedTransactions));
       },
       (error) => {
         /* If this says "requires an index", open the link in the message */

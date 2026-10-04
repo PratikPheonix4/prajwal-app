@@ -1,5 +1,5 @@
 import { initializeApp, cert } from 'firebase-admin/app';
-import { getFirestore } from 'firebase-admin/firestore';
+import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 
 const FIREBASE_PROJECT_ID = 'prajwal-app-93d3f';
 const FIREBASE_CLIENT_EMAIL = 'firebase-adminsdk-fbsvc@prajwal-app-93d3f.iam.gserviceaccount.com';
@@ -62,7 +62,7 @@ export async function saveTransaction(transactionData) {
     const docRef = db.collection('Transactions').doc();  // FIXED: Changed from 'transactions' to 'Transactions'
     await docRef.set({
       ...transactionData,
-      createdAt: new Date().toISOString()
+      createdAt: FieldValue.serverTimestamp()
     });
     return docRef.id;
   } catch (error) {
@@ -75,7 +75,7 @@ export async function updateTransaction(transactionId, updateData) {
   try {
     await db.collection('Transactions').doc(transactionId).update({  // FIXED: Changed from 'transactions' to 'Transactions'
       ...updateData,
-      updatedAt: new Date().toISOString()
+      updatedAt: FieldValue.serverTimestamp()
     });
     return true;
   } catch (error) {

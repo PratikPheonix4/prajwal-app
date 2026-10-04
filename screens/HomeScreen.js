@@ -6,14 +6,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../src/context/AuthContext';
 import { useApp } from '../context/AppContext';
-
-/* Works for Firestore Timestamps and ISO strings */
-const toDate = (t) => {
-  if (!t) return null;
-  if (typeof t.seconds === 'number') return new Date(t.seconds * 1000);
-  const d = new Date(t);
-  return isNaN(d.getTime()) ? null : d;
-};
+import TransactionRow from '../components/TransactionRow';
 
 export default function HomeScreen({ navigation }) {
   const insets = useSafeAreaInsets();
@@ -200,37 +193,9 @@ export default function HomeScreen({ navigation }) {
             </View>
           ) : (
             <View style={styles.transactionList}>
-              {transactions.slice(0, 3).map((tx) => {
-                const isTopup = tx.type === 'topup';
-                const when = toDate(tx.createdAt);
-                return (
-                  <View key={tx.id} style={styles.transactionRow}>
-                    <View style={styles.transactionLeft}>
-                      <View style={styles.transactionTypeIcon}>
-                        <Text style={styles.transactionTypeIconText}>
-                          {isTopup ? '💰' : '💳'}
-                        </Text>
-                      </View>
-                      <View>
-                        <Text style={styles.transactionAmount}>
-                          {isTopup ? '+' : '-'}₹{tx.inrAmount}
-                        </Text>
-                        <Text style={styles.transactionDescription}>
-                          {isTopup ? 'Wallet Top-up' : tx.merchantName || 'Payment'}
-                        </Text>
-                      </View>
-                    </View>
-                    <Text style={styles.transactionTime}>
-                      {when
-                        ? when.toLocaleTimeString('en-IN', {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })
-                        : 'Just now'}
-                    </Text>
-                  </View>
-                );
-              })}
+              {transactions.slice(0, 3).map((tx) => (
+                <TransactionRow key={tx.id} transaction={tx} />
+              ))}
             </View>
           )}
 

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Animated, Alert, Linking, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Animated, Alert, Linking, TouchableOpacity, Image } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../src/context/AuthContext';
 import { useNavigation } from '@react-navigation/native';
@@ -24,17 +24,18 @@ export default function ProfileScreen() {
   const [userData, setUserData] = useState(null);
 
   useFocusEffect(
-  React.useCallback(() => {
-    const fetchProfile = async () => {
-      if (user?.uid) {
-        const docRef = doc(db, 'users', user.uid);
-        const snap = await getDoc(docRef);
-        if (snap.exists()) setUserData(snap.data());
-      }
-    };
-    fetchProfile();
-  }, [user])
-);
+    React.useCallback(() => {
+      const fetchProfile = async () => {
+        if (user?.uid) {
+          const docRef = doc(db, 'users', user.uid);
+          const snap = await getDoc(docRef);
+          if (snap.exists()) setUserData(snap.data());
+        }
+      };
+      fetchProfile();
+    }, [user])
+  );
+
   useEffect(() => {
     Animated.timing(fadeAnim, {
       toValue: 1,
@@ -48,14 +49,18 @@ export default function ProfileScreen() {
     || user?.email?.split('@')[0]
     || 'Traveller';
 
-  const firstLetter = displayName[0].toUpperCase();
+  const firstLetter = (displayName[0] || 'T').toUpperCase();
 
   const countryFlag = {
-    'USA': '🇺🇸', 'United Kingdom': '🇬🇧',
+    'USA': '🇺🇸', 'United States': '🇺🇸', 'United Kingdom': '🇬🇧',
     'European Union': '🇪🇺', 'UAE': '🇦🇪',
     'Singapore': '🇸🇬', 'Australia': '🇦🇺',
     'Canada': '🇨🇦', 'Other': '🌍'
   }[userData?.country] || '🌍';
+
+  const countryLabel = userData?.country === 'USA'
+    ? 'United States'
+    : (userData?.country || 'International');
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
@@ -71,157 +76,166 @@ export default function ProfileScreen() {
             Powered by UPI One World
           </Text>
 
-        {/* Profile Header */}
-        <View style={styles.profileHeader}>
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>{firstLetter}</Text>
-          </View>
-          <TouchableOpacity onPress={() => {
+          {/* Profile Header */}
+          <View style={styles.profileHeader}>
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => navigation.navigate('EditProfile')}
+            >
+              <View style={styles.avatar}>
+                {userData?.photoURL ? (
+                  <Image source={{ uri: userData.photoURL }} style={styles.avatarImage} />
+                ) : (
+                  <Text style={styles.avatarText}>{firstLetter}</Text>
+                )}
+              </View>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => {
               navigation.navigate('EditProfile');
             }}>
-            <Text style={styles.editProfileText}>
-              Edit Profile
+              <Text style={styles.editProfileText}>
+                Edit Profile
+              </Text>
+            </TouchableOpacity>
+            <Text style={styles.name}>{displayName}</Text>
+            <Text style={styles.country}>
+              {countryFlag} {countryLabel}
             </Text>
-          </TouchableOpacity>
-          <Text style={styles.name}>{displayName}</Text>
-          <Text style={styles.country}>
-            {countryFlag} {userData?.country || 'International'}
-          </Text>
-          <View style={styles.badge}>
-            <Text style={styles.badgeText}>Tourist Account — LIVE</Text>
+            <View style={styles.badge}>
+              <Text style={styles.badgeText}>Tourist Account — LIVE</Text>
+            </View>
           </View>
-        </View>
 
-        {/* Stats Row */}
-        <View style={styles.statsRow}>
-          <View style={styles.statItem}>
-            <Text style={styles.statValue}>₹8,270</Text>
-            <Text style={styles.statLabel}>Total Spent</Text>
+          {/* Stats Row */}
+          <View style={styles.statsRow}>
+            <View style={styles.statItem}>
+              <Text style={styles.statValue}>₹8,270</Text>
+              <Text style={styles.statLabel}>Total Spent</Text>
+            </View>
+            <View style={styles.statDivider} />
+            <View style={styles.statItem}>
+              <Text style={styles.statValue}>6</Text>
+              <Text style={styles.statLabel}>Merchants</Text>
+            </View>
+            <View style={styles.statDivider} />
+            <View style={styles.statItem}>
+              <Text style={styles.statValue}>1</Text>
+              <Text style={styles.statLabel}>Trip</Text>
+            </View>
           </View>
-          <View style={styles.statDivider} />
-          <View style={styles.statItem}>
-            <Text style={styles.statValue}>6</Text>
-            <Text style={styles.statLabel}>Merchants</Text>
-          </View>
-          <View style={styles.statDivider} />
-          <View style={styles.statItem}>
-            <Text style={styles.statValue}>1</Text>
-            <Text style={styles.statLabel}>Trip</Text>
-          </View>
-        </View>
 
-        {/* Menu Items */}
-        <View style={styles.menu}>
-          <MenuItem
-            icon={<Text style={{ fontSize: 20 }}>👛</Text>}
-            label="My Wallet"
-            onPress={() => {
-              navigation.navigate('Wallet');
-            }}
-          />
-          <MenuItem
-            icon={<PaymentMethodsIcon />}
-            label="Payment Methods"
-            onPress={() => {
-              navigation.navigate('PaymentMethods');
-            }}
-          />
-          <MenuItem
-            icon={<ListIcon />}
-            label="Transaction History"
-            onPress={() => {
-              navigation.navigate('History');
-            }}
-          />
-          <MenuItem
-            icon={<GlobeIcon />}
-            label="Supported Countries"
+          {/* Menu Items */}
+          <View style={styles.menu}>
+            <MenuItem
+              icon={<Text style={{ fontSize: 20 }}>👛</Text>}
+              label="My Wallet"
+              onPress={() => {
+                navigation.navigate('Wallet');
+              }}
+            />
+            <MenuItem
+              icon={<PaymentMethodsIcon />}
+              label="Payment Methods"
+              onPress={() => {
+                navigation.navigate('PaymentMethods');
+              }}
+            />
+            <MenuItem
+              icon={<ListIcon />}
+              label="Transaction History"
+              onPress={() => {
+                navigation.navigate('History');
+              }}
+            />
+            <MenuItem
+              icon={<GlobeIcon />}
+              label="Supported Countries"
+              onPress={() => {
+                Alert.alert(
+                  'Supported Countries',
+                  '🇺🇸 United States (USD)\n🇬🇧 United Kingdom (GBP)\n🇪🇺 European Union (EUR)\n🇦🇪 UAE (AED)\n🇸🇬 Singapore (SGD)\n🇦🇺 Australia (AUD)\n\nMore countries coming soon.',
+                  [{ text: 'OK' }]
+                );
+              }}
+            />
+            <MenuItem
+              icon={<LockIcon />}
+              label="Security & Privacy"
+              onPress={() => {
+                Alert.alert(
+                  'Security & Privacy',
+                  '🔒 Your data is encrypted end-to-end.\n\n✓ Passport data stored securely\n✓ Card details never stored\n✓ Firebase authentication\n✓ RBI compliant KYC\n\nFor privacy concerns contact:\nprateekgwip988@gmail.com',
+                  [{ text: 'OK' }]
+                );
+              }}
+            />
+            <MenuItem
+              icon={<HelpIcon />}
+              label="Help & Support"
+              onPress={() => {
+                Alert.alert(
+                  'Help & Support',
+                  'How can we help you?',
+                  [
+                    {
+                      text: 'Email Support',
+                      onPress: () => {
+                        Linking.openURL('mailto:prateekgwip988@gmail.com?subject=PRAJWAL Support');
+                      }
+                    },
+                    { text: 'Cancel', style: 'cancel' }
+                  ]
+                );
+              }}
+            />
+            <MenuItem
+              icon={<StarIcon />}
+              label="Rate PRAJWAL"
+              onPress={() => {
+                Alert.alert(
+                  'Rate PRAJWAL ⭐',
+                  'Enjoying PRAJWAL? Your rating helps us reach more travelers!',
+                  [
+                    { text: 'Rate 5 Stars ⭐⭐⭐⭐⭐', onPress: () => {} },
+                    { text: 'Later', style: 'cancel' }
+                  ]
+                );
+              }}
+            />
+          </View>
+
+          {/* Logout Button */}
+          <TouchableOpacity
+            style={styles.logoutButton}
             onPress={() => {
               Alert.alert(
-                'Supported Countries',
-                '🇺🇸 United States (USD)\n🇬🇧 United Kingdom (GBP)\n🇪🇺 European Union (EUR)\n🇦🇪 UAE (AED)\n🇸🇬 Singapore (SGD)\n🇦🇺 Australia (AUD)\n\nMore countries coming soon.',
-                [{ text: 'OK' }]
-              );
-            }}
-          />
-          <MenuItem
-            icon={<LockIcon />}
-            label="Security & Privacy"
-            onPress={() => {
-              Alert.alert(
-                'Security & Privacy',
-                '🔒 Your data is encrypted end-to-end.\n\n✓ Passport data stored securely\n✓ Card details never stored\n✓ Firebase authentication\n✓ RBI compliant KYC\n\nFor privacy concerns contact:\nprateekgwip988@gmail.com',
-                [{ text: 'OK' }]
-              );
-            }}
-          />
-          <MenuItem
-            icon={<HelpIcon />}
-            label="Help & Support"
-            onPress={() => {
-              Alert.alert(
-                'Help & Support',
-                'How can we help you?',
+                'Sign Out',
+                'Are you sure you want to sign out?',
                 [
                   {
-                    text: 'Email Support',
-                    onPress: () => {
-                      Linking.openURL('mailto:prateekgwip988@gmail.com?subject=PRAJWAL Support');
-                    }
+                    text: 'Sign Out',
+                    style: 'destructive',
+                    onPress: () => logout()
                   },
                   { text: 'Cancel', style: 'cancel' }
                 ]
               );
             }}
-          />
-          <MenuItem
-            icon={<StarIcon />}
-            label="Rate PRAJWAL"
-            onPress={() => {
-              Alert.alert(
-                'Rate PRAJWAL ⭐',
-                'Enjoying PRAJWAL? Your rating helps us reach more travelers!',
-                [
-                  { text: 'Rate 5 Stars ⭐⭐⭐⭐⭐', onPress: () => {} },
-                  { text: 'Later', style: 'cancel' }
-                ]
-              );
-            }}
-          />
-        </View>
+          >
+            <Text style={styles.logoutText}>Sign Out</Text>
+          </TouchableOpacity>
 
-        {/* Logout Button */}
-        <TouchableOpacity
-          style={styles.logoutButton}
-          onPress={() => {
-            Alert.alert(
-              'Sign Out',
-              'Are you sure you want to sign out?',
-              [
-                {
-                  text: 'Sign Out',
-                  style: 'destructive',
-                  onPress: () => logout()
-                },
-                { text: 'Cancel', style: 'cancel' }
-              ]
-            );
-          }}
-        >
-          <Text style={styles.logoutText}>Sign Out</Text>
-        </TouchableOpacity>
-
-        {/* App Version - Bottom */}
-        <Text style={{
-          color: '#8892A4',
-          fontSize: 11,
-          textAlign: 'center',
-          marginTop: 24,
-          marginBottom: 40,
-        }}>
-          PRAJWAL v1.0.0 · Made in Bhubaneswar 🔥
-        </Text>
-      </ScrollView>
+          {/* App Version - Bottom */}
+          <Text style={{
+            color: '#8892A4',
+            fontSize: 11,
+            textAlign: 'center',
+            marginTop: 24,
+            marginBottom: 40,
+          }}>
+            PRAJWAL v1.0.0 · Made in Bhubaneswar 🔥
+          </Text>
+        </ScrollView>
       </Animated.View>
     </View>
   );
@@ -250,6 +264,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 16,
+    overflow: 'hidden',
+  },
+  avatarImage: {
+    width: 100,
+    height: 100,
   },
   avatarText: {
     color: '#0A0F2C',
@@ -309,19 +328,6 @@ const styles = StyleSheet.create({
     marginHorizontal: 20,
     marginBottom: 32,
   },
-  footer: {
-    alignItems: 'center',
-    paddingVertical: 24,
-  },
-  footerText: {
-    color: '#8892A4',
-    fontSize: 14,
-    marginBottom: 4,
-  },
-  versionText: {
-    color: '#8892A4',
-    fontSize: 12,
-  },
   logoutButton: {
     marginTop: 24,
     marginHorizontal: 20,
@@ -340,5 +346,6 @@ const styles = StyleSheet.create({
     color: '#FFB800',
     fontSize: 13,
     marginTop: 8,
+    marginBottom: 12,
   },
 });
