@@ -119,7 +119,6 @@ export default function HistoryScreen() {
                 ))}
               </>
             )}
-          </View>
         </ScrollView>
       </Animated.View>
     </View>

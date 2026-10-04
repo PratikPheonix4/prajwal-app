@@ -54,8 +54,11 @@ export default function ProfileScreen() {
   const countryFlag = {
     'USA': '🇺🇸', 'United States': '🇺🇸', 'United Kingdom': '🇬🇧',
     'European Union': '🇪🇺', 'UAE': '🇦🇪',
-    'Singapore': '🇸🇬', 'Australia': '🇦🇺',
-    'Canada': '🇨🇦', 'Other': '🌍'
+    'Singapore': '🇸🇬', 'Australia': '🇦🇺', 'Canada': '🇨🇦',
+    'Japan': '🇯🇵', 'Germany': '🇩🇪', 'France': '🇫🇷', 'Italy': '🇮🇹',
+    'South Korea': '🇰🇷', 'China': '🇨🇳', 'Russia': '🇷🇺', 'Brazil': '🇧🇷',
+    'South Africa': '🇿🇦', 'Thailand': '🇹🇭', 'Malaysia': '🇲🇾',
+    'New Zealand': '🇳🇿', 'Other': '🌍'
   }[userData?.country] || '🌍';
 
   const countryLabel = userData?.country === 'USA'
