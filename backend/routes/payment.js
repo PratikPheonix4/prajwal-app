@@ -1,7 +1,7 @@
 import express from 'express';
 import crypto from 'crypto';
 import { createOrder, verifyPayment } from '../services/razorpay.js';
-import { saveTransaction, updateTransaction } from '../services/firebase.js';
+import { saveTransaction, updateTransaction, getTransactionsByUserId } from '../services/firebase.js';
 const router = express.Router();
 
 // Function to generate transaction ID

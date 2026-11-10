@@ -5,11 +5,13 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp } from '../context/AppContext';
+import { useNavigation } from '@react-navigation/native';
 import TransactionRow from '../components/TransactionRow';
 
 export default function WalletScreen() {
   const { balance, transactions, addFunds, loading } = useApp();
   const insets = useSafeAreaInsets();
+  const navigation = useNavigation();
 
   const [selectedAmount, setSelectedAmount] = useState(null);
   const [customAmount, setCustomAmount] = useState('');

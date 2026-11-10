@@ -14,12 +14,14 @@ export const HomeIcon = ({ size = 24, color = '#FFB800' }) => (
   </Svg>
 );
 
-export const ScanIcon = ({ size = 32, color = '#FFB800' }) => (
-  <Svg width={size} height={size} viewBox="0 0 32 32" fill="none">
-    <Circle cx="16" cy="16" r="14" stroke={color} strokeWidth="2" />
-    <Rect x="10" y="10" width="12" height="12" rx="2" stroke={color} strokeWidth="2" />
-    <Line x1="16" y1="10" x2="16" y2="22" stroke={color} strokeWidth="2" />
-    <Line x1="10" y1="16" x2="22" y2="16" stroke={color} strokeWidth="2" />
+export const ScanIcon = ({ size = 24, color = '#8892A4' }) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none"
+       stroke={color} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+    <Path d="M3 8V5a2 2 0 0 1 2-2h3" />
+    <Path d="M16 3h3a2 2 0 0 1 2 2v3" />
+    <Path d="M21 16v3a2 2 0 0 1-2 2h-3" />
+    <Path d="M8 21H5a2 2 0 0 1-2-2v-3" />
+    <Path d="M7 12h10" />
   </Svg>
 );
 
