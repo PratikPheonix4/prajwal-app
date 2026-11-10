@@ -13,7 +13,7 @@ export default function HomeScreen({ navigation }) {
   const { user } = useAuth();
   const app = useApp();
   const balance = Number(app?.balance) || 0;
-  const transactions = app?.transactions || [];
+const transactions = app?.transactions || [];
 
   /* Animations */
   const glowAnim = useRef(new Animated.Value(0)).current;

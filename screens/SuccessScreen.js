@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useMemo } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
   Animated, Dimensions
@@ -13,55 +13,63 @@ const { width, height } = Dimensions.get('window');
 
 const CONFETTI_COLORS = ['#FFB800', '#4A9EFF', '#FFFFFF', '#FF6B6B', '#69DB7C', '#FFE566'];
 
-const createParticle = (index) => {
-  const translateX = useRef(new Animated.Value(0)).current;
-  const translateY = useRef(new Animated.Value(0)).current;
-  const opacity = useRef(new Animated.Value(1)).current;
-  const rotate = useRef(new Animated.Value(0)).current;
-  const scale = useRef(new Animated.Value(0)).current;
+const useConfettiParticles = (count = 20) => {
+  const particles = useMemo(() => {
+    const result = [];
+    for (let index = 0; index < count; index++) {
+      const translateX = new Animated.Value(0);
+      const translateY = new Animated.Value(0);
+      const opacity = new Animated.Value(1);
+      const rotate = new Animated.Value(0);
+      const scale = new Animated.Value(0);
 
-  // Random values
-  const randomX = (Math.random() - 0.5) * 300;
-  const randomY = -(Math.random() * 400 + 100);
-  const randomRotate = Math.random() * 720;
-  const duration = 1000 + Math.random() * 500;
-  const color = CONFETTI_COLORS[index % CONFETTI_COLORS.length];
-  const size = 6 + Math.random() * 6;
+      // Random values
+      const randomX = (Math.random() - 0.5) * 300;
+      const randomY = -(Math.random() * 400 + 100);
+      const randomRotate = Math.random() * 720;
+      const duration = 1000 + Math.random() * 500;
+      const color = CONFETTI_COLORS[index % CONFETTI_COLORS.length];
+      const size = 6 + Math.random() * 6;
 
-  const animate = () => {
-    Animated.parallel([
-      Animated.timing(scale, {
-        toValue: 1,
-        duration: 200,
-        useNativeDriver: true,
-      }),
-      Animated.timing(translateX, {
-        toValue: randomX,
-        duration: duration,
-        useNativeDriver: true,
-      }),
-      Animated.timing(translateY, {
-        toValue: randomY,
-        duration: duration,
-        useNativeDriver: true,
-      }),
-      Animated.timing(rotate, {
-        toValue: randomRotate,
-        duration: duration,
-        useNativeDriver: true,
-      }),
-      Animated.sequence([
-        Animated.delay(duration * 0.7),
-        Animated.timing(opacity, {
-          toValue: 0,
-          duration: duration * 0.3,
-          useNativeDriver: true,
-        }),
-      ]),
-    ]).start();
-  };
+      const animate = () => {
+        Animated.parallel([
+          Animated.timing(scale, {
+            toValue: 1,
+            duration: 200,
+            useNativeDriver: true,
+          }),
+          Animated.timing(translateX, {
+            toValue: randomX,
+            duration: duration,
+            useNativeDriver: true,
+          }),
+          Animated.timing(translateY, {
+            toValue: randomY,
+            duration: duration,
+            useNativeDriver: true,
+          }),
+          Animated.timing(rotate, {
+            toValue: randomRotate,
+            duration: duration,
+            useNativeDriver: true,
+          }),
+          Animated.sequence([
+            Animated.delay(duration * 0.7),
+            Animated.timing(opacity, {
+              toValue: 0,
+              duration: duration * 0.3,
+              useNativeDriver: true,
+            }),
+          ]),
+        ]).start();
+      };
 
-  return { translateX, translateY, opacity, rotate, scale, color, size, animate };
+      result.push({ translateX, translateY, opacity, rotate, scale, color, size, animate });
+    }
+    return result;
+  }, []);
+
+  return particles;
 };
 
 export default function SuccessScreen({ route, navigation }) {
@@ -82,9 +90,7 @@ export default function SuccessScreen({ route, navigation }) {
   const buttonSlide = useRef(new Animated.Value(30)).current;
 
   // Create confetti particles
-  const particles = useRef(
-    Array.from({ length: 20 }, (_, index) => createParticle(index))
-  ).current;
+  const particles = useConfettiParticles(20);
 
   const launchConfetti = () => {
     particles.forEach((particle) => {
