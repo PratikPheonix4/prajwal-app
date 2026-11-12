@@ -19,17 +19,30 @@ export default function HistoryScreen() {
     }).start();
   }, []);
 
+  const now = new Date();
+
+  // Week starts on Monday 00:00 local time — change this one constant to shift the boundary.
+  const WEEK_STARTS_ON_MONDAY = true;
+
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+  const weekStart = (() => {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const day = d.getDay(); // 0 = Sunday, 1 = Monday, ...
+    const daysBack = WEEK_STARTS_ON_MONDAY ? (day === 0 ? 6 : day - 1) : day;
+    d.setDate(d.getDate() - daysBack);
+    d.setHours(0, 0, 0, 0);
+    return d;
+  })();
+
   const filters = ['All', 'Today', 'This Week'];
 
-  // Filter transactions based on selected filter
+  // Filter transactions based on selected filter.
+  // Invalid dates appear under All but never under Today/This Week.
   const getFilteredTransactions = () => {
     if (activeFilter === 'All') return transactions;
 
-    const now = new Date();
-    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6); // Last 7 days including today
-
-    return transactions.filter(tx => {
+    return transactions.filter((tx) => {
       const txDate = toDate(tx.createdAt);
       if (!txDate) return false;
 
@@ -45,12 +58,12 @@ export default function HistoryScreen() {
     });
   };
 
-  // Group transactions by date
+  // Group transactions by date header (Today, Yesterday, DD MMM), newest groups first.
   const getGroupedTransactions = () => {
     const filtered = getFilteredTransactions();
     const grouped = {};
 
-    filtered.forEach(tx => {
+    filtered.forEach((tx) => {
       const dateLabel = formatDateLabel(tx.createdAt);
       if (!grouped[dateLabel]) {
         grouped[dateLabel] = [];
@@ -58,21 +71,33 @@ export default function HistoryScreen() {
       grouped[dateLabel].push(tx);
     });
 
-    // Sort groups by date (newest first)
-    return Object.keys(grouped).sort((a, b) => {
-      // Convert "Today"/"Yesterday"/"DD MMM" to comparable dates
-      const dateA = a === 'Today' ? new Date() :
-                   a === 'Yesterday' ? new Date(Date.now() - 86400000) :
-                   new Date(`1 ${a} ${new Date().getFullYear()}`);
-      const dateB = b === 'Today' ? new Date() :
-                   b === 'Yesterday' ? new Date(Date.now() - 86400000) :
-                   new Date(`1 ${b} ${new Date().getFullYear()}`);
-      return dateB - dateA; // Newest first
-    }).map(dateLabel => ({
-      dateLabel,
-      transactions: grouped[dateLabel]
-    }));
+    return Object.keys(grouped)
+      .sort((a, b) => {
+        const dateA =
+          a === 'Today' ? now : a === 'Yesterday' ? new Date(now - 86400000) : new Date(`1 ${a} ${now.getFullYear()}`);
+        const dateB =
+          b === 'Today' ? now : b === 'Yesterday' ? new Date(now - 86400000) : new Date(`1 ${b} ${now.getFullYear()}`);
+        return dateB - dateA; // Newest first
+      })
+      .map((dateLabel) => ({
+        dateLabel,
+        transactions: grouped[dateLabel],
+      }));
   };
+
+  const emptyTitle =
+    activeFilter === 'Today'
+      ? 'No transactions today'
+      : activeFilter === 'This Week'
+        ? 'No transactions this week'
+        : 'No transactions found';
+
+  const emptySubtitle =
+    activeFilter === 'Today'
+      ? 'Your UPI payments made today will appear here.'
+      : activeFilter === 'This Week'
+        ? 'Your UPI payments made this week will appear here.'
+        : 'Start using Prajwal to see your transactions here.';
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
@@ -83,7 +108,7 @@ export default function HistoryScreen() {
             <Text style={styles.title}>Transaction History</Text>
           </View>
 
-          {/* Filter Pills */}
+          {/* Segmented filter control */}
           <View style={styles.filterContainer}>
             {filters.map((filter) => (
               <TouchableOpacity
@@ -100,25 +125,23 @@ export default function HistoryScreen() {
 
           {/* Transaction List */}
           {getGroupedTransactions().length === 0 ? (
-  <View style={styles.emptyState}>
-    <Text style={styles.emptyIcon}>📜</Text>
-    <Text style={styles.emptyTitle}>No transactions found</Text>
-    <Text style={styles.emptySubtitle}>
-      Start using Prajwal to see your transactions here
-    </Text>
-  </View>
-            ) : (
-              <>
-                {getGroupedTransactions().map(({ dateLabel, transactions: txs }) => (
-                  <View key={dateLabel} style={styles.dateSection}>
-                    <Text style={styles.dateHeader}>{dateLabel}</Text>
-                    {txs.map(tx => (
-                      <TransactionRow key={tx.id} transaction={tx} />
-                    ))}
-                  </View>
-                ))}
-              </>
-            )}
+            <View style={styles.emptyState}>
+              <Text style={styles.emptyIcon}>📜</Text>
+              <Text style={styles.emptyTitleText}>{emptyTitle}</Text>
+              <Text style={styles.emptySubtitle}>{emptySubtitle}</Text>
+            </View>
+          ) : (
+            <>
+              {getGroupedTransactions().map(({ dateLabel, transactions: txs }) => (
+                <View key={dateLabel} style={styles.dateSection}>
+                  <Text style={styles.dateHeader}>{dateLabel}</Text>
+                  {txs.map((tx) => (
+                    <TransactionRow key={tx.id} transaction={tx} />
+                  ))}
+                </View>
+              ))}
+            </>
+          )}
         </ScrollView>
       </Animated.View>
     </View>
@@ -149,17 +172,33 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     paddingHorizontal: 20,
     marginBottom: 20,
+    gap: 8,
   },
-  transactionList: {
-    paddingHorizontal: 20,
-  },
-  emptyState: {
+  filterPill: {
+    flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 60,
+    backgroundColor: '#1A2235',
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderWidth: 1,
+    borderColor: '#252B4C',
+    flex: 1,
+    alignItems: 'center',
   },
-  emptyText: {
+  filterPillActive: {
+    backgroundColor: '#FFB800',
+    borderColor: '#FFB800',
+  },
+  filterPillText: {
     color: '#8892A4',
-    fontSize: 16,
+    fontSize: 13,
+    fontWeight: '600',
+    textAlign: 'center',
+    flex: 1,
+  },
+  filterPillTextActive: {
+    color: '#0A0F2C',
   },
   dateSection: {
     marginBottom: 24,
@@ -181,7 +220,7 @@ const styles = StyleSheet.create({
     marginBottom: 16,
     color: '#8892A4',
   },
-  emptyTitle: {
+  emptyTitleText: {
     color: '#FFFFFF',
     fontSize: 18,
     fontWeight: '700',
