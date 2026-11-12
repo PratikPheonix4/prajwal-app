@@ -7,7 +7,7 @@ const TransactionRow = ({ transaction }) => {
   const { type, inrAmount, merchantName, status, createdAt } = transaction;
 
   // Determine if it's a topup or payment
-  const isTopup = type === 'topup';
+  const isTopup = type === 'topup' || type === 'wallet_topup';
   const amountPrefix = isTopup ? '+₹' : '-₹';
   const amountColor = isTopup ? '#27AE60' : 'white';
   const icon = isTopup ? '💰' : '💳';
@@ -23,7 +23,7 @@ const TransactionRow = ({ transaction }) => {
       {/* Middle: Amount and Description */}
       <View style={styles.details}>
         <Text style={[{ color: amountColor, fontWeight: 'bold' }, styles.amount]}>
-          {amountPrefix}{inrAmount}
+          {amountPrefix}{Number(inrAmount ?? 0).toFixed(2)}
         </Text>
         <Text style={styles.description}>{description}</Text>
       </View>

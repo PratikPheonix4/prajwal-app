@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, Alert, StyleSheet, ActivityIndicator } from 'react-native';
 import { createUserWithEmailAndPassword } from 'firebase/auth';
-import { doc, setDoc } from 'firebase/firestore';
-import { auth, db } from '../../config/firebase';
+import { auth } from '../../config/firebase';
 import { useAuth } from '../../context/AuthContext';
 import { useNavigation } from '@react-navigation/native';
+import { createUserProfile } from '../../../services/api';
 
 export default function RegisterScreen() {
   const [name, setName] = useState('');
@@ -37,18 +37,17 @@ export default function RegisterScreen() {
       );
       const user = userCredential.user;
 
-      // Save profile to Firestore
-      await setDoc(doc(db, 'users', user.uid), {
-        uid: user.uid,
+      // Create user profile via backend API (requires auth token)
+      const response = await createUserProfile({
         name: name,
         email: email,
         country: country,
-        passportNumber: passportNumber || '',
-        walletBalance: 0,
-        kycStatus: 'pending',
-        currency: getCurrencyForCountry(country),
-        createdAt: new Date().toISOString()
+        phone: '', // optional
       });
+
+      if (!response.success) {
+        throw new Error(response.message || 'Failed to create user profile');
+      }
 
       // Set user profile in context
       setUserProfile({

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import {
   View,
   Text,
@@ -10,9 +10,8 @@ import {
   TextInput,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import RazorpayCheckout from 'react-native-razorpay';
-import { getLiveRates, initiatePayment, verifyPayment } from '../services/api';
 import { useApp } from '../context/AppContext';
+import { getLiveRates } from '../services/api';
 
 const CURRENCIES = [
   { code: 'USD', flag: '🇺🇸' },
@@ -25,7 +24,7 @@ const CURRENCIES = [
 
 export default function PaymentScreen({ route, navigation }) {
   const insets = useSafeAreaInsets();
-  const { deductBalance } = useApp();
+  const { payUpi: payUpiFlow, refresh } = useApp();
 
   const merchant = route.params?.merchant || {
     name: "Ram's Handicraft Store",
@@ -34,10 +33,14 @@ export default function PaymentScreen({ route, navigation }) {
   };
 
   const [amount, setAmount] = useState(route.params?.amount || '500');
+  const [paymentLoading, setPaymentLoading] = useState(false);
   const [selectedCurrency, setSelectedCurrency] = useState('USD');
   const [rates, setRates] = useState(null);
   const [ratesLoading, setRatesLoading] = useState(true);
-  const [paymentLoading, setPaymentLoading] = useState(false);
+
+  // Idempotency key for this payment attempt. Regenerated on each new attempt
+  // so a retry after failure is treated as a fresh payment.
+  const idempotencyKey = useCallback(() => `upi_${Math.random().toString(36).substr(2, 12)}_${Date.now()}`, []);
 
   useEffect(() => {
     const fetchRates = async () => {
@@ -46,14 +49,6 @@ export default function PaymentScreen({ route, navigation }) {
         setRates(data.rates);
       } catch (error) {
         console.error('Failed to fetch rates:', error);
-        setRates({
-          USD: { rate: 0.010512, withFee: 0.010334 },
-          GBP: { rate: 0.007804, withFee: 0.007671 },
-          EUR: { rate: 0.009109, withFee: 0.008954 },
-          AED: { rate: 0.038550, withFee: 0.037895 },
-          SGD: { rate: 0.013476, withFee: 0.013247 },
-          AUD: { rate: 0.014918, withFee: 0.014664 },
-        });
       } finally {
         setRatesLoading(false);
       }
@@ -71,12 +66,9 @@ export default function PaymentScreen({ route, navigation }) {
     ? (1 / currentRate.rate).toFixed(2)
     : '...';
 
-  const prajwalFee = currentRate && amount
-    ? (parseFloat(amount) * currentRate.rate * 0.017).toFixed(2)
-    : '...';
-
   const handlePayment = async () => {
-    if (!amount || parseFloat(amount) <= 0) {
+    const amountNum = parseFloat(amount);
+    if (!amount || !Number.isFinite(amountNum) || amountNum <= 0) {
       Alert.alert('Error', 'Please enter a valid amount');
       return;
     }
@@ -84,63 +76,35 @@ export default function PaymentScreen({ route, navigation }) {
     try {
       setPaymentLoading(true);
 
-      const orderData = await initiatePayment({
+      const result = await payUpiFlow({
         upiId: merchant?.upiId || 'unknown@upi',
         merchantName: merchant?.name || 'Merchant',
-        inrAmount: parseFloat(amount),
-        currency: selectedCurrency,
-        foreignAmount: parseFloat(convertedAmount),
-        userId: 'user_demo_001',
+        amountInr: amountNum,
+        idempotencyKey: idempotencyKey(),
       });
 
-      console.log('Order created:', orderData);
-
-      const options = {
-        description: `Pay to ${merchant?.name || 'Merchant'}`,
-        currency: selectedCurrency,
-        key: orderData.razorpayKeyId,
-        amount: orderData.amount,
-        order_id: orderData.orderId,
-        name: 'PRAJWAL',
-        prefill: {
-          email: 'tourist@prajwal.app',
-          contact: '9999999999',
-          name: 'Tourist',
-        },
-        theme: { color: '#FFB800' },
-      };
-
-      const paymentData = await RazorpayCheckout.open(options);
-      console.log('Payment success:', paymentData);
-
-      const verification = await verifyPayment({
-        razorpayPaymentId: paymentData.razorpay_payment_id,
-        razorpayOrderId: paymentData.razorpay_order_id,
-        razorpaySignature: paymentData.razorpay_signature,
-        transactionId: orderData.transactionId,
+      // payUpiFlow already called refresh(); navigate to success with the
+      // values returned by the backend (no fee on UPI scans).
+      navigation.navigate('Success', {
+        merchant,
+        amount: result.amountInr,
+        reference: result.reference,
+        transactionId: result.transactionId,
+        status: result.status,
+        newBalance: result.newBalance,
+        type: 'merchant',
       });
-
-      if (verification.success) {
-        deductBalance(
-          parseFloat(amount),
-          merchant?.name || 'Merchant',
-          convertedAmount,
-          selectedCurrency
-        );
-
-        navigation.navigate('Success', {
-          merchant: merchant,
-          amount: amount,
-          foreignAmount: convertedAmount,
-          currencySymbol: selectedCurrency,
-          transactionId: orderData.transactionId,
-        });
-      }
-
     } catch (error) {
-      console.error('Payment error:', error);
-      if (error.code === 'PAYMENT_CANCELLED') {
-        Alert.alert('Cancelled', 'Payment was cancelled.');
+      console.error('Payment error:', error.status, error.message);
+      if (error.message === 'Insufficient balance, add money') {
+        Alert.alert(
+          'Insufficient balance',
+          'Your wallet balance is too low. Add money to complete this payment.',
+          [
+            { text: 'Add Money', onPress: () => navigation.navigate('Wallet') },
+            { text: 'Cancel', style: 'cancel' },
+          ]
+        );
       } else {
         Alert.alert(
           'Payment Failed',
@@ -159,14 +123,13 @@ export default function PaymentScreen({ route, navigation }) {
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
           <Text style={styles.backArrow}>←</Text>
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Confirm Payment</Text>
+        <Text style={styles.headerTitle}>Pay Merchant</Text>
         <View style={styles.demoBadge}>
-          <Text style={styles.demoBadgeText}>LIVE</Text>
+          <Text style={styles.demoBadgeText}>UPI</Text>
         </View>
       </View>
 
       <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
-
         {/* Merchant Card */}
         <View style={styles.merchantCard}>
           <View style={styles.merchantIcon}>
@@ -174,14 +137,16 @@ export default function PaymentScreen({ route, navigation }) {
           </View>
           <View style={styles.merchantInfo}>
             <Text style={styles.merchantName}>{merchant.name}</Text>
-            <Text style={styles.merchantVerified}>✓ Verified UPI Merchant</Text>
+            {merchant.verified && (
+              <Text style={styles.merchantVerified}>✓ Verified UPI Merchant</Text>
+            )}
             <Text style={styles.merchantUpi}>{merchant.upiId}</Text>
           </View>
         </View>
 
-        {/* Amount Input */}
+        {/* Amount Input (INR only, no fee on UPI scans) */}
         <View style={styles.amountSection}>
-          <Text style={styles.label}>Enter Amount (₹)</Text>
+          <Text style={styles.label}>Amount (₹)</Text>
           <View style={styles.amountInputContainer}>
             <Text style={styles.rupeeSymbol}>₹</Text>
             <TextInput
@@ -193,6 +158,7 @@ export default function PaymentScreen({ route, navigation }) {
               placeholderTextColor="#8892A4"
             />
           </View>
+          <Text style={styles.hint}>No fee on UPI scans. Amount debited from your wallet.</Text>
         </View>
 
         {/* Currency Selector */}
@@ -222,7 +188,7 @@ export default function PaymentScreen({ route, navigation }) {
           </ScrollView>
         </View>
 
-        {/* Conversion Card */}
+        {/* Conversion Card (informational only — not sent to backend) */}
         <View style={styles.conversionCard}>
           {ratesLoading ? (
             <ActivityIndicator color="#FFB800" size="small" />
@@ -246,7 +212,7 @@ export default function PaymentScreen({ route, navigation }) {
                 Rate: 1 {selectedCurrency} = ₹{displayRate} INR
               </Text>
               <Text style={styles.rateText}>
-                PRAJWAL fee: ₹{prajwalFee} (1.7%)
+                PRAJWAL fee: {currentRate ? (parseFloat(amount || 0) * currentRate.rate * 0.017).toFixed(2) : '...'} INR (1.7%)
               </Text>
               <Text style={styles.rateTextBold}>
                 Total: {convertedAmount} {selectedCurrency}
@@ -262,16 +228,16 @@ export default function PaymentScreen({ route, navigation }) {
         <TouchableOpacity
           style={[
             styles.payButton,
-            (paymentLoading || ratesLoading) && styles.payButtonDisabled,
+            paymentLoading && styles.payButtonDisabled,
           ]}
           onPress={handlePayment}
-          disabled={paymentLoading || ratesLoading}
+          disabled={paymentLoading}
         >
           {paymentLoading ? (
             <ActivityIndicator color="#0A0F2C" size="small" />
           ) : (
             <Text style={styles.payButtonText}>
-              PAY {selectedCurrency} {convertedAmount}
+              PAY ₹{amount}
             </Text>
           )}
         </TouchableOpacity>
@@ -360,33 +326,6 @@ const styles = StyleSheet.create({
   amountSection: {
     marginBottom: 20,
   },
-  label: {
-    color: '#8892A4',
-    fontSize: 13,
-    marginBottom: 8,
-  },
-  amountInputContainer: {
-    backgroundColor: '#1A2235',
-    borderRadius: 12,
-    borderWidth: 2,
-    borderColor: '#FFB800',
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-  },
-  rupeeSymbol: {
-    color: '#FFB800',
-    fontSize: 24,
-    fontWeight: '700',
-    marginRight: 8,
-  },
-  amountInput: {
-    flex: 1,
-    color: '#FFFFFF',
-    fontSize: 32,
-    fontWeight: '700',
-    paddingVertical: 16,
-  },
   currencySection: {
     marginBottom: 20,
   },
@@ -463,6 +402,38 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     marginTop: 4,
+  },
+  label: {
+    color: '#8892A4',
+    fontSize: 13,
+    marginBottom: 8,
+  },
+  amountInputContainer: {
+    backgroundColor: '#1A2235',
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: '#FFB800',
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+  },
+  rupeeSymbol: {
+    color: '#FFB800',
+    fontSize: 24,
+    fontWeight: '700',
+    marginRight: 8,
+  },
+  amountInput: {
+    flex: 1,
+    color: '#FFFFFF',
+    fontSize: 32,
+    fontWeight: '700',
+    paddingVertical: 16,
+  },
+  hint: {
+    color: '#8892A4',
+    fontSize: 12,
+    marginTop: 8,
   },
   payButtonContainer: {
     paddingHorizontal: 20,

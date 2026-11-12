@@ -4,8 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../src/context/AuthContext';
 import { useNavigation } from '@react-navigation/native';
 import { useFocusEffect } from '@react-navigation/native';
-import { doc, getDoc } from 'firebase/firestore';
-import { db } from '../src/config/firebase';
+import { getUserProfile } from '../services/api';
 import { MenuItem } from '../components/UI';
 import {
   PaymentMethodsIcon,
@@ -27,9 +26,14 @@ export default function ProfileScreen() {
     React.useCallback(() => {
       const fetchProfile = async () => {
         if (user?.uid) {
-          const docRef = doc(db, 'users', user.uid);
-          const snap = await getDoc(docRef);
-          if (snap.exists()) setUserData(snap.data());
+          try {
+            const response = await getUserProfile();
+            if (response.success && response.user) {
+              setUserData(response.user);
+            }
+          } catch (error) {
+            console.error('Error fetching profile:', error);
+          }
         }
       };
       fetchProfile();

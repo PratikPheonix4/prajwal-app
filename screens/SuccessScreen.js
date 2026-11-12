@@ -74,7 +74,15 @@ const useConfettiParticles = (count = 20) => {
 
 export default function SuccessScreen({ route, navigation }) {
   const insets = useSafeAreaInsets();
-  const { merchant, amount, foreignAmount, currency, transactionId } = route.params;
+  const {
+    merchant,
+    amount,
+    reference,
+    transactionId,
+    status,
+    newBalance,
+    type = 'merchant'
+  } = route.params;
   const { deductBalance } = useApp();
   const hasDeducted = useRef(false);
 
@@ -104,10 +112,6 @@ export default function SuccessScreen({ route, navigation }) {
     hasDeducted.current = true;
 
     // Get payment details from route params
-    const paymentAmount = parseFloat(amount) || 0;
-    const merchantName = merchant?.name || 'Merchant';
-    const paymentForeignAmount = foreignAmount || '0';
-    const currencySymbol = currency || '$';
 
     // Step 1 — Screen fade in (0ms)
     Animated.timing(fadeAnim, {
@@ -274,8 +278,22 @@ export default function SuccessScreen({ route, navigation }) {
             }}
           >
             <Text style={styles.successTitle}>Payment Successful!</Text>
-            <Text style={styles.successAmount}>₹{amount.toFixed(2)} sent to {merchant.name}</Text>
-            <Text style={styles.successForeign}>You were charged {foreignAmount} {currency}</Text>
+            <Text style={styles.successAmount}>
+              ₹{Number(amount ?? 0).toFixed(2)} sent to {merchant?.name}
+            </Text>
+            {type === 'merchant' && reference && (
+              <>
+                <Text style={styles.successReference}>Reference: {reference}</Text>
+                {newBalance !== undefined && (
+                  <Text style={styles.successBalance}>
+                    Wallet balance: ₹{Number(newBalance).toLocaleString('en-IN', {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}
+                  </Text>
+                )}
+              </>
+            )}
           </Animated.View>
 
           {/* Divider */}
@@ -396,9 +414,16 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginBottom: 4,
   },
-  successForeign: {
+  successReference: {
     color: '#8892A4',
     fontSize: 14,
+    textAlign: 'center',
+    marginBottom: 4,
+  },
+  successBalance: {
+    color: '#FFB800',
+    fontSize: 14,
+    fontWeight: '700',
     textAlign: 'center',
     marginBottom: 32,
   },

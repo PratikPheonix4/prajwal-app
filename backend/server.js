@@ -1,6 +1,4 @@
-import dotenv from 'dotenv';
-dotenv.config();
-
+import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -11,6 +9,7 @@ import healthRouter from './routes/health.js';
 import paymentRouter from './routes/payment.js';
 import ratesRouter from './routes/rates.js';
 import userRouter from './routes/user.js';
+import { verifyFirebaseToken } from './middleware/auth.js';
 import errorHandler from './middleware/errorHandler.js';
 
 const app = express();
@@ -28,6 +27,9 @@ const limiter = rateLimit({
   max: 100
 });
 app.use(limiter);
+
+// Apply Firebase auth middleware to all /api routes except health and rates
+app.use('/api', verifyFirebaseToken);
 
 // Routes
 app.use('/health', healthRouter);

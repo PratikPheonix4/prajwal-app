@@ -1,0 +1,14 @@
+# dependencies
+node_modules/
+
+# local env files
+.env
+.env*.local
+
+# debug
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# OS
+.DS_Store

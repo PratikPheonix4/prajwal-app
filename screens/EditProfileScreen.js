@@ -6,9 +6,9 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../src/context/AuthContext';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { updateProfile } from 'firebase/auth';
-import { auth, db } from '../src/config/firebase';
+import { auth } from '../src/config/firebase';
+import { getUserProfile, updateUserProfile } from '../services/api';
 
 /* Native photo modules are loaded only when needed, so the app never
    crashes at startup if they are missing in the build you are running. */
@@ -68,9 +68,9 @@ const EditProfileScreen = ({ navigation }) => {
     const loadProfile = async () => {
       if (user?.uid) {
         try {
-          const snap = await getDoc(doc(db, 'users', user.uid));
-          if (snap.exists()) {
-            const data = snap.data();
+          const response = await getUserProfile();
+          if (response.success && response.user) {
+            const data = response.user;
             setName(data.name || '');
             setEmail(data.email || user.email || '');
             setCountry(data.country === 'United States' ? 'USA' : data.country || '');
@@ -159,23 +159,24 @@ const EditProfileScreen = ({ navigation }) => {
 
     try {
       setSaving(true);
-      await setDoc(
-        doc(db, 'users', user.uid),
-        {
-          name: name.trim(),
-          country: country,
-          passportNumber: passportNumber.trim(),
-          currency: getCurrencyForCountry(country),
-          photoURL: photo || null,
-          updatedAt: new Date().toISOString(),
-        },
-        { merge: true }
-      );
+      const response = await updateUserProfile({
+        name: name.trim(),
+        country: country,
+        passportNumber: passportNumber.trim(),
+        currency: getCurrencyForCountry(country),
+        photoURL: photo || null,
+      });
+
+      if (!response.success) {
+        throw new Error(response.message || 'Failed to update profile');
+      }
+
       try {
         if (auth.currentUser) await updateProfile(auth.currentUser, { displayName: name.trim() });
       } catch (e) {
         console.log('displayName update skipped:', e?.message);
       }
+
       Alert.alert(
         'Profile Updated',
         'Your profile has been saved successfully.',

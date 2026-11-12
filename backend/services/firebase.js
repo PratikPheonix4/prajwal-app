@@ -1,45 +1,22 @@
 import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 
-const FIREBASE_PROJECT_ID = 'prajwal-app-93d3f';
-const FIREBASE_CLIENT_EMAIL = 'firebase-adminsdk-fbsvc@prajwal-app-93d3f.iam.gserviceaccount.com';
-const FIREBASE_PRIVATE_KEY = `-----BEGIN PRIVATE KEY-----
-MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQCcqpyJQ2B9M0bl
-UfHCQLbE9JXHc9nHlau2BkchuKTWmr75xtO76y3l4szm4nK2sptzxjFKBOAW03UM
-DTgleMw9wdcuCqM/xjPCic2ZkFTZ0BLT6QZ8qAMi2APBJ+WbHHqfXI7TNe8dw+z3
-DhGrvffGZOQIJgWWYU1iuYIVIiRgYWmwJZLPYcRd3G9k3qUaFQU5uX0jWlOwCp7P
-Ncf9ENys1tixDTCsCXUS1xDw/jx+s8XwaeyUtc2Eolc/j6XarM5y7aXs6YLFhuey
-06ohKADHcjveyK/0+D1xLs19TjYZ0JXGNbmuoq5mgm09xquYTUpZ1sRD25kjJ3s1
-bfdhuXHPAgMBAAECggEARsgYgDWmPvqvUcVTloGZcePVVe9EGhXHpi4w7g3Xv7Pb
-i8smd3UaYA43qCrwTBXnAQgu1bPdMMLp03+XeeqZUF+nIgChYBti4EZVU0ev5lbJ
-Yt+Z1DEudYwmKhsl9A4KYry1NLzd41NVWQuMtUzXSNXlZr8S8C3XAj8xA+5QhBBZ
-6pFYfIqRPXEL7gQHgO9CwBBjGq/nDwwctni8qTcf/vd1VyTbJr3gqx60VDkdLeCe
-jACr/reg6lu9XFQ7OAwjuGczB/hEjEoM/x+d72caelws/rlo/ULjsEeavvV+m0sT
-isX3ihr7hnQSY7AZUZZZ/6PMjsSfGHt6QZRc7dPcuQKBgQDME6wkxam6BGEg0Z+j
-Wh1zNDxrv5OquSPs2fuCBIUFnUMAOl3aw+t/LJd+1BIAVPlH/9OfxV5wqieB5PnN
-zyCaDRfiRZrNtKfU1GfZnNcblnq9zJwOugSvynJkbOxYQFaqlg3UvzdAildEtnVC
-gT0vG3Iv4pzFoz0tH/tHorJmeQKBgQDEhungqnrVd4uTRB+uw0R7hIr0wQRzMAOq
-TAUJa3jfn7EQ4r1FKcK1XL/w2LCnHwW2MotqNysiMy9lcgTojU98mV+vDr+Yp7Ki
-wZuYbk/ZpAU5LnkdGkD0uL0My3AhuLGfBO5DM1iD4bJgdxOrlpVxPW9YqYgyPGYk
-Yl1vVBaohwKBgQDGpwO0C+Fq3OZ7XvKpvYfbY+bI8ATbdDtfTNXBu4qNa4cUCrzf
-vkVYV1zlLaSURCMgjgw/g42p2Eh67hyo1c4jh0lPjnfhc9DHoTeyIjVWeoXiifED
-eNolEMmHrmvmgEKc7VJrXPN41PGcRowgf9PCLlJaAJqg3IUpju84zUwh6QKBgHm5
-VoLhFNPDB6BfQYBtUa1vmuGd67OsuZhxHW1HyUY5EuLyjWiZRRAwMnJqxH++pzsC
-c3eGVCEKswCSbpfbbrAuDyXObL2QoQROBqGTMcIL5XBVaI6uBC2Pfwi9uOYqD1n/
-I9RbqSeGU4WMO5K74jQRaTXxS3pSDrHaeyTJYH9hAoGAdedggoYcDKv8FESQv5hH
-gXMGhK8cO6D7d7AMieXcUzUxD1wPysqopnaKV220lKDsRwXved2G7M3RHcpWGv+h
-sliZOuxzQzZ99ke8M0r1kM4QwjJ6HG/+0WGzjCTXSH3lU4IwDmKv5K8Gm8LBRPIR
-7vbdq+LiPD7TIJrB2dFqC/g=
------END PRIVATE KEY-----`;
+const projectId = process.env.FIREBASE_PROJECT_ID;
+const clientEmail = process.env.FIREBASE_CLIENT_EMAIL;
+const privateKey = process.env.FIREBASE_PRIVATE_KEY;
+
+if (!projectId || !clientEmail || !privateKey) {
+  throw new Error('Missing required environment variables: FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, FIREBASE_PRIVATE_KEY');
+}
 
 let db;
 
 try {
   initializeApp({
     credential: cert({
-      projectId: FIREBASE_PROJECT_ID,
-      clientEmail: FIREBASE_CLIENT_EMAIL,
-      privateKey: FIREBASE_PRIVATE_KEY,
+      projectId,
+      clientEmail,
+      privateKey: privateKey.replace(/\\n/g, '\n'),
     })
   });
   db = getFirestore();
@@ -59,7 +36,7 @@ try {
 
 export async function saveTransaction(transactionData) {
   try {
-    const docRef = db.collection('Transactions').doc();  // FIXED: Changed from 'transactions' to 'Transactions'
+    const docRef = db.collection('Transactions').doc();
     await docRef.set({
       ...transactionData,
       createdAt: FieldValue.serverTimestamp()
@@ -73,7 +50,7 @@ export async function saveTransaction(transactionData) {
 
 export async function updateTransaction(transactionId, updateData) {
   try {
-    await db.collection('Transactions').doc(transactionId).update({  // FIXED: Changed from 'transactions' to 'Transactions'
+    await db.collection('Transactions').doc(transactionId).update({
       ...updateData,
       updatedAt: FieldValue.serverTimestamp()
     });
@@ -86,7 +63,7 @@ export async function updateTransaction(transactionId, updateData) {
 
 export async function getTransactionsByUserId(userId) {
   try {
-    const snapshot = await db.collection('Transactions')  // FIXED: Changed from 'transactions' to 'Transactions'
+    const snapshot = await db.collection('Transactions')
       .where('userId', '==', userId)
       .orderBy('createdAt', 'desc')
       .get();
@@ -97,6 +74,161 @@ export async function getTransactionsByUserId(userId) {
     return transactions;
   } catch (error) {
     console.error('Error getting transactions:', error);
+    throw error;
+  }
+}
+
+/**
+ * Atomically get or create a user profile.
+ * Uses a transaction to prevent race conditions (double creation).
+ * Never accepts walletBalance or other sensitive fields from client.
+ * @param {string} userId - The user's UID from verified token
+ * @param {string} email - The user's email from verified token
+ * @returns {Object} The user profile (existing or newly created)
+ */
+export async function getOrCreateUser(userId, email) {
+  try {
+    const result = await db.runTransaction(async (transaction) => {
+      const userRef = db.collection('users').doc(userId);
+      const userSnap = await transaction.get(userRef);
+
+      if (userSnap.exists) {
+        return userSnap.data();
+      }
+
+      // User doesn't exist - create it with server-side defaults
+      const now = new Date().toISOString();
+      const userData = {
+        userId,
+        email,
+        name: email?.split('@')[0] || 'User', // Default name from email prefix
+        country: '',
+        phone: '',
+        walletBalance: 0,           // Always 0 server-side
+        kycStatus: 'pending',
+        createdAt: now,
+        updatedAt: now
+      };
+
+      transaction.set(userRef, userData);
+      return userData;
+    });
+
+    return result;
+  } catch (error) {
+    console.error('Error in getOrCreateUser:', error);
+    throw error;
+  }
+}
+
+export async function creditWalletForPayment(userId, transactionId, paymentData) {
+  try {
+    const result = await db.runTransaction(async (transaction) => {
+      // 1. Get transaction document (READ)
+      const txRef = db.collection('Transactions').doc(transactionId);
+      const txSnap = await transaction.get(txRef);
+
+      if (!txSnap.exists) {
+        return { success: false, message: 'Transaction not found', notFound: true };
+      }
+
+      const txData = txSnap.data();
+
+      // Only wallet top-ups credit the wallet here. Merchant payments debit
+      // the wallet via /api/payment/pay-upi and must never be credited by
+      // this Razorpay verify path.
+      if (txData.type !== 'wallet_topup') {
+        return {
+          success: false,
+          message: 'Not a wallet top-up transaction',
+        };
+      }
+
+      // 2. Verify razorpayOrderId matches (prevent order substitution)
+      if (txData.razorpayOrderId !== paymentData.razorpayOrderId) {
+        return { success: false, message: 'Order ID mismatch' };
+      }
+
+      // 3. Idempotency check: if transaction already has a payment ID, it's been processed
+      if (txData.razorpayPaymentId) {
+        return {
+          success: false,
+          message: 'Payment already processed',
+          alreadyProcessed: true
+        };
+      }
+
+      // 4. Verify the transaction belongs to this user
+      if (txData.userId !== userId) {
+        return { success: false, message: 'Transaction does not belong to user' };
+      }
+
+      // 5. Verify transaction is in pending state
+      if (txData.status !== 'pending') {
+        return {
+          success: false,
+          message: `Transaction is not in pending state (current: ${txData.status})`
+        };
+      }
+
+      // 6. Check processedPayments collection for idempotency (READ before WRITE)
+      const processedRef = db.collection('processedPayments').doc(paymentData.razorpayPaymentId);
+      const processedSnap = await transaction.get(processedRef);
+
+      if (processedSnap.exists) {
+        return {
+          success: false,
+          message: 'Payment already processed (idempotency key)',
+          alreadyProcessed: true
+        };
+      }
+
+      // 7. Credit the stored inrAmount (server-computed at initiate), never Razorpay's amount / 100
+      const creditedInr = Number(txData.inrAmount) || 0;
+
+      // 8. Get or create user profile atomically in same transaction (READ)
+      const userRef = db.collection('users').doc(userId);
+      const userSnap = await transaction.get(userRef);
+
+      const currentBalance = userSnap.exists ? Number(userSnap.data().walletBalance) || 0 : 0;
+      const newBalance = currentBalance + creditedInr;
+
+      // 9. Single set with merge for user (WRITE) - handles missing profile
+      transaction.set(userRef, {
+        walletBalance: newBalance,
+        updatedAt: FieldValue.serverTimestamp()
+      }, { merge: true });
+
+      // 10. Create processedPayments record (WRITE) - idempotency key
+      const now = new Date().toISOString();
+      transaction.set(processedRef, {
+        userId,
+        transactionId,
+        amount: creditedInr,
+        razorpayPaymentId: paymentData.razorpayPaymentId,
+        razorpayOrderId: paymentData.razorpayOrderId,
+        createdAt: now
+      });
+
+      // 11. Update transaction with payment details (WRITE)
+      transaction.update(txRef, {
+        ...paymentData,
+        inrAmount: creditedInr,
+        status: 'success'
+      });
+
+      return {
+        success: true,
+        newBalance,
+        creditedInr,
+        foreignAmount: txData.foreignAmount,
+        currency: txData.currency
+      };
+    });
+
+    return result;
+  } catch (error) {
+    console.error('Error crediting wallet:', error);
     throw error;
   }
 }

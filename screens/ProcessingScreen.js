@@ -180,7 +180,7 @@ export default function ProcessingScreen({ route, navigation }) {
 
       {/* Payment info */}
       <View style={styles.paymentInfo}>
-        <Text style={styles.paymentAmount}>₹{amount.toFixed(2)}</Text>
+        <Text style={styles.paymentAmount}>₹{Number(amount ?? 0).toFixed(2)}</Text>
         <Text style={styles.paymentMerchant}>to {merchant.name}</Text>
       </View>
     </View>

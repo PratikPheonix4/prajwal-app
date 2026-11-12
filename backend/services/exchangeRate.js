@@ -3,7 +3,12 @@ import axios from 'axios';
 
 const cache = new NodeCache({ stdTTL: 300, checkperiod: 60 });
 
-const EXCHANGE_RATE_API_URL = 'https://v6.exchangerate-api.com/v6/673758d562c41e59507c01a3/latest/INR';
+const apiKey = process.env.EXCHANGE_RATE_API_KEY;
+if (!apiKey) {
+  throw new Error('Missing required environment variable: EXCHANGE_RATE_API_KEY');
+}
+
+const EXCHANGE_RATE_API_URL = `https://v6.exchangerate-api.com/v6/${apiKey}/latest/INR`;
 
 const FALLBACK_RATES = {
   USD: 0.01203,

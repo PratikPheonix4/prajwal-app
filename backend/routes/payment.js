@@ -1,7 +1,10 @@
 import express from 'express';
 import crypto from 'crypto';
-import { createOrder, verifyPayment } from '../services/razorpay.js';
-import { saveTransaction, updateTransaction, getTransactionsByUserId } from '../services/firebase.js';
+import { createOrder, verifyPayment, fetchOrder } from '../services/razorpay.js';
+import { PAYOUT_PROVIDER, validateVpa, payToVpa } from '../services/payout.js';
+import { saveTransaction, updateTransaction, getTransactionsByUserId, creditWalletForPayment, db } from '../services/firebase.js';
+import { buildQuoteData, MAX_TOPUP_AMOUNT, MINIMUM_TOPUP_AMOUNT } from '../services/fx.js';
+import { FieldValue } from 'firebase-admin/firestore';
 const router = express.Router();
 
 // Function to generate transaction ID
@@ -12,48 +15,93 @@ function generateTransactionId() {
 // POST /api/payment/initiate
 router.post('/initiate', async (req, res) => {
   try {
-    const { upiId, merchantName, inrAmount, currency, foreignAmount, userId } = req.body;
+    const { upiId, merchantName, inrAmount, currency, type } = req.body;
+    const userId = req.uid; // From verified token
+
+    const paymentType = String(type || 'merchant').toLowerCase();
+    const isWalletTopup = paymentType === 'wallet_topup';
 
     // Validate required fields
-    if (!upiId || !merchantName || !inrAmount || !currency || !foreignAmount || !userId) {
+    // NOTE: foreignAmount and fxRate are computed server-side — never trusted from the client
+    const missing = [];
+
+    if (isWalletTopup) {
+      // Wallet top-up: only inrAmount and currency are required
+      if (inrAmount === undefined || inrAmount === null || inrAmount === '') {
+        missing.push('inrAmount');
+      }
+      if (currency === undefined || currency === null || currency === '') {
+        missing.push('currency');
+      }
+    } else {
+      // Merchant payment: upiId, merchantName, inrAmount and currency are required
+      if (!upiId) missing.push('upiId');
+      if (!merchantName) missing.push('merchantName');
+      if (!inrAmount) missing.push('inrAmount');
+      if (!currency) missing.push('currency');
+    }
+
+    if (missing.length > 0) {
       return res.status(400).json({
         success: false,
-        message: 'Missing required fields'
+        message: `Missing required fields: ${missing.join(', ')}`
       });
     }
 
-    // Validate amounts are positive numbers
-    if (inrAmount <= 0 || foreignAmount <= 0) {
+    const inrAmountNum = Number(inrAmount);
+    if (!inrAmountNum || inrAmountNum <= 0) {
       return res.status(400).json({
         success: false,
-        message: 'Amounts must be positive numbers'
+        message: 'Amount must be a positive number'
       });
     }
 
-    // Convert foreign amount to the smallest unit of the currency (e.g., for USD, cents)
-    // We need to know the smallest unit for each currency. For simplicity, we assume 2 decimal places for all.
-    // In reality, some currencies have different decimal places (e.g., JPY has 0).
-    // We'll assume 2 decimal places for the currencies we support: USD, GBP, EUR, AED, SGD, AUD.
-    const amountInSmallestUnit = Math.round(foreignAmount * 100); // assuming 2 decimal places
+    const currencyCode = String(currency).toUpperCase();
+
+    // For wallet top-ups, restrict currency to the supported set
+    if (isWalletTopup) {
+      const supportedCurrencies = ['USD', 'GBP', 'EUR', 'AED', 'SGD', 'AUD'];
+      if (!supportedCurrencies.includes(currencyCode)) {
+        return res.status(400).json({
+          success: false,
+          message: `Unsupported currency: ${currencyCode}`
+        });
+      }
+    }
+
+    // Compute FX server-side — never trust client-provided rate or foreign amount.
+    // Uses the same shared function as /quote so preview and charge always match.
+    const quoteData = await buildQuoteData(currencyCode, inrAmountNum);
+    const fxRate = quoteData.fxRate;
+    const foreignAmount = inrAmountNum * fxRate; // foreign currency amount (display)
+    const foreignAmountMinor = quoteData.foreignAmountMinor; // integer minor units
 
     // Generate a receipt ID
     const receiptId = `receipt_${generateTransactionId()}`;
 
-    // Create Razorpay order using the service
-    const order = await createOrder(amountInSmallestUnit, currency.toUpperCase(), receiptId);
+    // Create Razorpay order using server-computed amount and currency
+    const order = await createOrder(foreignAmountMinor, currencyCode, receiptId);
 
-    // Create a transaction record in Firebase (pending)
+    // Create a pending transaction record. All amounts are server-computed and stored;
+    // the client must not be trusted for amounts, rates, or order IDs.
     const transactionData = {
       userId,
-      upiId,
-      merchantName,
-      inrAmount,
-      currency,
-      foreignAmount,
+      type: isWalletTopup ? 'wallet_topup' : 'merchant',
+      inrAmount: inrAmountNum,           // what the wallet will be credited (INR)
+      currency: currencyCode,
+      foreignAmount,                      // foreign currency amount (display)
+      foreignAmountMinor,                 // smallest unit charged by Razorpay
+      fxRate,                             // server-computed FX rate (with fee)
       razorpayOrderId: order.id,
       status: 'pending',
       createdAt: new Date().toISOString()
     };
+
+    // Merchant payments carry UPI/merchant details; wallet top-ups do not.
+    if (!isWalletTopup) {
+      transactionData.upiId = upiId;
+      transactionData.merchantName = merchantName;
+    }
 
     const transactionId = await saveTransaction(transactionData);
 
@@ -61,9 +109,12 @@ router.post('/initiate', async (req, res) => {
       success: true,
       orderId: order.id,
       razorpayKeyId: process.env.RAZORPAY_KEY_ID,
-      amount: amountInSmallestUnit,
-      currency: currency.toUpperCase(),
-      transactionId: transactionId
+      amount: foreignAmountMinor,
+      currency: currencyCode,
+      transactionId: transactionId,
+      foreignAmount,
+      inrAmount: inrAmountNum,
+      fxRate
     });
   } catch (error) {
     console.error('Error initiating payment:', error);
@@ -74,10 +125,84 @@ router.post('/initiate', async (req, res) => {
   }
 });
 
+// POST /api/payment/quote
+// Preview the FX and fee for a wallet top-up without creating a Razorpay order.
+// Uses the same shared calculation as /initiate so the preview can never differ
+// from the actual charge.
+// Auth required: uid comes from req.uid (verified ID token).
+// Body: { currency, inrAmount }
+// Returns { currency, inrAmount, fxRate, foreignAmountMinor, foreignAmountDisplay, breakdown, expiresAt, minimumAmount }.
+router.post('/quote', async (req, res) => {
+  try {
+    const { currency, inrAmount } = req.body;
+
+    // Validate required fields
+    const missing = [];
+    if (inrAmount === undefined || inrAmount === null || inrAmount === '') {
+      missing.push('inrAmount');
+    }
+    if (currency === undefined || currency === null || currency === '') {
+      missing.push('currency');
+    }
+
+    if (missing.length > 0) {
+      return res.status(400).json({
+        success: false,
+        message: `Missing required fields: ${missing.join(', ')}`
+      });
+    }
+
+    const inrAmountNum = Number(inrAmount);
+    if (!Number.isFinite(inrAmountNum) || inrAmountNum <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Amount must be a positive number'
+      });
+    }
+
+    if (inrAmountNum > MAX_TOPUP_AMOUNT) {
+      return res.status(400).json({
+        success: false,
+        message: `inrAmount exceeds maximum of ₹${MAX_TOPUP_AMOUNT.toLocaleString()}`
+      });
+    }
+
+    if (inrAmountNum < MINIMUM_TOPUP_AMOUNT) {
+      return res.status(400).json({
+        success: false,
+        message: `inrAmount below minimum of ₹${MINIMUM_TOPUP_AMOUNT}`
+      });
+    }
+
+    const currencyCode = String(currency).toUpperCase();
+    const supportedCurrencies = ['USD', 'GBP', 'EUR', 'AED', 'SGD', 'AUD'];
+    if (!supportedCurrencies.includes(currencyCode)) {
+      return res.status(400).json({
+        success: false,
+        message: `Unsupported currency: ${currencyCode}`
+      });
+    }
+
+    const quote = await buildQuoteData(currencyCode, inrAmountNum);
+
+    return res.json({
+      success: true,
+      ...quote
+    });
+  } catch (error) {
+    console.error('Error quoting payment:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to compute quote'
+    });
+  }
+});
+
 // POST /api/payment/verify
 router.post('/verify', async (req, res) => {
   try {
     const { razorpayPaymentId, razorpayOrderId, razorpaySignature, transactionId } = req.body;
+    const userId = req.uid; // From verified token
 
     // Validate required fields
     if (!razorpayPaymentId || !razorpayOrderId || !razorpaySignature || !transactionId) {
@@ -87,9 +212,8 @@ router.post('/verify', async (req, res) => {
       });
     }
 
-    // Verify Razorpay signature using the service
+    // Verify Razorpay signature
     const isValid = verifyPayment(razorpayPaymentId, razorpayOrderId, razorpaySignature);
-
     if (!isValid) {
       return res.status(400).json({
         success: false,
@@ -97,21 +221,90 @@ router.post('/verify', async (req, res) => {
       });
     }
 
-    // If signature is valid, update transaction to success
-    await updateTransaction(transactionId, {
-      status: 'success',
+    // Load the pending transaction — 404 if it doesn't exist
+    const txRef = db.collection('Transactions').doc(transactionId);
+    const txSnap = await txRef.get();
+    if (!txSnap.exists) {
+      return res.status(404).json({
+        success: false,
+        message: 'Transaction not found'
+      });
+    }
+    const txData = txSnap.data();
+
+    // Fetch order from Razorpay to verify amount, currency, and ownership
+    const order = await fetchOrder(razorpayOrderId);
+    if (!order) {
+      return res.status(400).json({
+        success: false,
+        message: 'Order not found on Razorpay'
+      });
+    }
+
+    // Verify order is paid
+    if (order.status !== 'paid') {
+      return res.status(400).json({
+        success: false,
+        message: 'Order not paid'
+      });
+    }
+
+    // Verify order ID matches the stored Razorpay order ID (prevent order substitution)
+    if (order.id !== txData.razorpayOrderId) {
+      return res.status(400).json({
+        success: false,
+        message: 'Order ID mismatch'
+      });
+    }
+
+    // Verify order currency matches the stored currency
+    if (order.currency !== txData.currency) {
+      return res.status(400).json({
+        success: false,
+        message: 'Order currency mismatch'
+      });
+    }
+
+    // Verify order amount (smallest unit) matches the stored foreignAmountMinor
+    if (order.amount !== txData.foreignAmountMinor) {
+      return res.status(400).json({
+        success: false,
+        message: 'Order amount mismatch'
+      });
+    }
+
+    // Credit wallet using the stored inrAmount — never order.amount / 100
+    const result = await creditWalletForPayment(userId, transactionId, {
       razorpayPaymentId,
-      updatedAt: new Date().toISOString()
+      razorpayOrderId,
+      razorpaySignature,
+      status: 'success',
+      updatedAt: new Date().toISOString(),
+      email: req.email // For bootstrapping user profile if missing
     });
 
-    // Log successful payment to Firebase (could be a separate collection, but we'll just update the transaction)
-    // We already updated the transaction.
+    if (!result.success) {
+      if (result.notFound) {
+        return res.status(404).json({
+          success: false,
+          message: 'Transaction not found'
+        });
+      }
+      return res.status(400).json({
+        success: false,
+        message: result.message || 'Failed to credit wallet'
+      });
+    }
 
     res.json({
       success: true,
-      message: 'Payment verified',
+      message: 'Payment verified and wallet credited',
       transactionId: transactionId,
-      status: 'success'
+      status: 'success',
+      newBalance: result.newBalance,
+      creditedInr: result.creditedInr,
+      foreignAmount: result.foreignAmount,
+      currency: result.currency
     });
   } catch (error) {
     console.error('Error verifying payment:', error);
@@ -122,19 +315,335 @@ router.post('/verify', async (req, res) => {
   }
 });
 
-// GET /api/payment/history/:userId
-router.get('/history/:userId', async (req, res) => {
+// POST /api/payment/pay-upi
+// Debits the wallet and pays a merchant via UPI (no Razorpay, no fee).
+// Auth required: uid comes from req.uid (verified ID token).
+// Body: { upiId, merchantName, amountInr, idempotencyKey }
+router.post('/pay-upi', async (req, res) => {
   try {
-    const { userId } = req.params;
-    if (!userId) {
+    const { upiId, merchantName, amountInr, idempotencyKey } = req.body;
+    const userId = req.uid;
+
+    // Validate UPI ID (VPA pattern: name@handle)
+    const vpaPattern = /^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z][a-zA-Z0-9.\-_]{1,256}$/;
+    if (!upiId || !vpaPattern.test(String(upiId))) {
       return res.status(400).json({
         success: false,
-        message: 'User ID is required'
+        message: 'Invalid UPI ID (expected name@handle)'
       });
     }
 
+    // Validate merchant name
+    const merchantNameTrimmed = String(merchantName || '').trim();
+    if (!merchantNameTrimmed) {
+      return res.status(400).json({
+        success: false,
+        message: 'merchantName is required'
+      });
+    }
+
+    // Validate amount: finite number > 0 with a sensible max
+    const amountNum = Number(amountInr);
+    if (!Number.isFinite(amountNum) || amountNum <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'amountInr must be a positive number'
+      });
+    }
+    const MAX_UPI_AMOUNT = 200000; // sensible per-transaction cap (₹2 lakh)
+    if (amountNum > MAX_UPI_AMOUNT) {
+      return res.status(400).json({
+        success: false,
+        message: `amountInr exceeds maximum of ₹${MAX_UPI_AMOUNT.toLocaleString()}`
+      });
+    }
+
+    // Validate idempotency key
+    const idempotencyKeyTrimmed = String(idempotencyKey || '').trim();
+    if (!idempotencyKeyTrimmed) {
+      return res.status(400).json({
+        success: false,
+        message: 'idempotencyKey is required'
+      });
+    }
+
+    // Idempotency: if a transaction with the same userId + idempotencyKey
+    // already exists, return its result instead of paying again.
+    const idemSnap = await db.collection('Transactions')
+      .where('userId', '==', userId)
+      .where('idempotencyKey', '==', idempotencyKeyTrimmed)
+      .get();
+    if (!idemSnap.empty) {
+      const existing = idemSnap.docs[0].data();
+      return res.json({
+        success: existing.status === 'success',
+        transactionId: idemSnap.docs[0].id,
+        status: existing.status,
+        amountInr: existing.inrAmount,
+        merchantName: existing.merchantName,
+        reference: existing.payoutReference || null,
+        message:
+          existing.status === 'success'
+            ? 'Payment already processed'
+            : existing.status === 'failed'
+              ? 'Previous payment failed'
+              : 'Payment already in progress'
+      });
+    }
+
+    // Validate the VPA BEFORE debiting the wallet. An invalid VPA must
+    // never result in a wallet debit.
+    let vpaValidation;
+    try {
+      vpaValidation = await validateVpa(String(upiId));
+    } catch (validationError) {
+      console.error('VPA validation error:', validationError.message);
+      return res.status(400).json({
+        success: false,
+        message: 'VPA validation failed. Please check the UPI ID.',
+      });
+    }
+    if (!vpaValidation.valid) {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid UPI ID: ${String(upiId)} is not a valid VPA.`,
+      });
+    }
+
+    // ONE Firestore transaction: read user, reject if insufficient balance,
+    // debit walletBalance, and create a pending merchant transaction doc.
+    const userRef = db.collection('users').doc(userId);
+    const txRef = db.collection('Transactions').doc();
+
+    let newBalance;
+    await db.runTransaction(async (transaction) => {
+      const userSnap = await transaction.get(userRef);
+      if (!userSnap.exists) {
+        throw new Error('User not found');
+      }
+
+      const currentBalance = Number(userSnap.data().walletBalance) || 0;
+      if (currentBalance < amountNum) {
+        throw new Error('Insufficient balance');
+      }
+
+      newBalance = currentBalance - amountNum;
+
+      // Debit the wallet
+      transaction.set(
+        userRef,
+        {
+          walletBalance: newBalance,
+          updatedAt: FieldValue.serverTimestamp()
+        },
+        { merge: true }
+      );
+
+      // Create pending merchant transaction
+      const now = new Date().toISOString();
+      transaction.set(txRef, {
+        userId,
+        type: 'merchant',
+        upiId: String(upiId),
+        merchantName: merchantNameTrimmed,
+        inrAmount: amountNum,
+        status: 'pending',
+        idempotencyKey: idempotencyKeyTrimmed,
+        createdAt: now,
+        updatedAt: now
+      });
+    });
+
+    // Process the payout via the provider (validate-then-process already done
+    // inside payToVpa; we pre-validated above to avoid debiting on an invalid VPA).
+    let payoutResult;
+    try {
+      payoutResult = await payToVpa({
+        vpa: String(upiId),
+        amountInr: amountNum,
+        referenceId: txRef.id,
+      });
+    } catch (payoutError) {
+      console.error('Payout process error:', payoutError.message);
+      // Refund the wallet and mark the transaction failed.
+      await db.runTransaction(async (transaction) => {
+        const userSnap = await transaction.get(userRef);
+        const currentBalance = Number(userSnap.data().walletBalance) || 0;
+        transaction.set(
+          userRef,
+          {
+            walletBalance: currentBalance + amountNum,
+            updatedAt: FieldValue.serverTimestamp()
+          },
+          { merge: true }
+        );
+        transaction.update(txRef, {
+          status: 'failed',
+          payoutError: payoutError.message || 'Payout process failed',
+          updatedAt: new Date().toISOString()
+        });
+      });
+      return res.status(400).json({
+        success: false,
+        message: 'Payout failed. Wallet refunded.',
+        transactionId: txRef.id,
+        status: 'failed',
+        amountInr: amountNum,
+        merchantName: merchantNameTrimmed
+      });
+    }
+
+    if (payoutResult.status === 'success') {
+      // Mark the transaction successful with the provider reference.
+      await txRef.update({
+        status: 'success',
+        payoutReference: payoutResult.reference,
+        updatedAt: new Date().toISOString()
+      });
+
+      return res.json({
+        success: true,
+        newBalance,
+        amountInr: amountNum,
+        merchantName: merchantNameTrimmed,
+        reference: payoutResult.reference,
+        transactionId: txRef.id,
+        status: 'success'
+      });
+    }
+
+    if (payoutResult.status === 'failed') {
+      // Refund the wallet and mark the transaction failed.
+      await db.runTransaction(async (transaction) => {
+        const userSnap = await transaction.get(userRef);
+        const currentBalance = Number(userSnap.data().walletBalance) || 0;
+        transaction.set(
+          userRef,
+          {
+            walletBalance: currentBalance + amountNum,
+            updatedAt: FieldValue.serverTimestamp()
+          },
+          { merge: true }
+        );
+        transaction.update(txRef, {
+          status: 'failed',
+          payoutReference: payoutResult.reference,
+          payoutError: 'Payout failed',
+          updatedAt: new Date().toISOString()
+        });
+      });
+      return res.status(400).json({
+        success: false,
+        message: 'Payout failed. Wallet refunded.',
+        transactionId: txRef.id,
+        status: 'failed',
+        amountInr: amountNum,
+        merchantName: merchantNameTrimmed,
+        reference: payoutResult.reference
+      });
+    }
+
+    // processing: wallet stays debited, transaction marked 'processing'.
+    // Client can poll GET /api/payment/status/:id for the final outcome.
+    await txRef.update({
+      status: 'processing',
+      payoutReference: payoutResult.reference,
+      updatedAt: new Date().toISOString()
+    });
+
+    return res.status(202).json({
+      success: false,
+      message: 'Payout is being processed. Wallet debited.',
+      transactionId: txRef.id,
+      status: 'processing',
+      amountInr: amountNum,
+      merchantName: merchantNameTrimmed,
+      reference: payoutResult.reference
+    });
+  } catch (error) {
+    console.error('Error in pay-upi:', error);
+    if (error.message === 'Insufficient balance') {
+      return res.status(400).json({
+        success: false,
+        message: 'Insufficient balance, add money'
+      });
+    }
+    if (error.message === 'User not found') {
+      return res.status(404).json({
+        success: false,
+        message: 'User not found'
+      });
+    }
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to process payment'
+    });
+  }
+});
+
+// GET /api/payment/status/:id
+// Poll the payout provider's transfer-status API. Owner-only via req.uid.
+// Never marks success on a pending response — status reflects the provider.
+router.get('/status/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const userId = req.uid;
+
+    // Verify ownership: the transaction must belong to the requesting user.
+    const txSnap = await db.collection('Transactions').doc(id).get();
+    if (!txSnap.exists) {
+      return res.status(404).json({
+        success: false,
+        message: 'Transaction not found'
+      });
+    }
+    const txData = txSnap.data();
+    if (txData.userId !== userId) {
+      return res.status(403).json({
+        success: false,
+        message: 'Forbidden'
+      });
+    }
+
+    // Poll the provider for the latest status.
+    let providerStatus;
+    if (PAYOUT_PROVIDER === 'cashfree') {
+      providerStatus = await getTransferStatus(txData.payoutReference || id);
+    } else {
+      providerStatus = { status: txData.status || 'success' };
+    }
+
+    return res.json({
+      success: true,
+      transactionId: id,
+      status: providerStatus.status,
+      reference: providerStatus.cfTransferId || txData.payoutReference || null,
+      rawStatus: providerStatus.rawStatus || null,
+      message:
+        providerStatus.status === 'success'
+          ? 'Payment completed'
+          : providerStatus.status === 'failed'
+            ? 'Payment failed'
+            : providerStatus.status === 'processing'
+              ? 'Payment is being processed'
+              : 'Payment status unknown'
+    });
+  } catch (error) {
+    console.error('Error fetching payment status:', error.message);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to fetch payment status'
+    });
+  }
+});
+
+// GET /api/payment/history
+router.get('/history', async (req, res) => {
+  try {
+    const userId = req.uid; // From verified token
+
     // Get transactions from Firebase service
-    const transactions = await getTransactionsByUserId(userId); // We need to create this function in firebase.js
+    const transactions = await getTransactionsByUserId(userId);
 
     // Return last 20 transactions ordered by timestamp desc
     const sortedTransactions = transactions
