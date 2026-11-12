@@ -29,10 +29,9 @@ export default function WalletScreen() {
   } = useApp();
   const insets = useSafeAreaInsets();
 
-  // --- Form state ---
+  // --- Form state (single source of truth) ---
   const [selectedCurrency, setSelectedCurrency] = useState('USD');
-  const [customAmount, setCustomAmount] = useState('');
-  const [selectedQuickAmount, setSelectedQuickAmount] = useState(null);
+  const [amountText, setAmountText] = useState('');
 
   const QUICK_AMOUNTS = [1500, 3000, 5000, 10000];
 
@@ -45,8 +44,7 @@ export default function WalletScreen() {
     { code: 'AUD', flag: '🇦🇺' },
   ];
 
-  const currentAmount =
-    selectedQuickAmount !== null ? selectedQuickAmount : parseFloat(customAmount || '0');
+  const currentAmount = parseFloat(amountText || '0');
 
   const isAmountValid = Number.isFinite(currentAmount) && currentAmount > 0;
 
@@ -72,6 +70,7 @@ export default function WalletScreen() {
 
   // --- Debounce timer ref ---
   const debounceTimer = useRef(null);
+  const quoteRequestId = useRef(0);
 
   // --- Activity sheet state ---
   const [showActivitySheet, setShowActivitySheet] = useState(false);
@@ -117,27 +116,32 @@ export default function WalletScreen() {
       return;
     }
 
+    const requestId = ++quoteRequestId.current;
+
     debounceTimer.current = setTimeout(async () => {
       try {
         setQuoteLoading(true);
         setQuoteError(null);
         const data = await getQuote({ currency: selectedCurrency, inrAmount: currentAmount });
+        // Ignore stale responses so an older quote can never overwrite a newer one.
+        if (requestId !== quoteRequestId.current) return;
         setQuote(data);
         setQuoteCurrency(selectedCurrency);
         setQuoteAmount(currentAmount);
       } catch (error) {
+        if (requestId !== quoteRequestId.current) return;
         console.error('Quote error:', error.status, error.message);
         setQuote(null);
         setQuoteError(error.message || 'Failed to get quote');
       } finally {
-        setQuoteLoading(false);
+        if (requestId === quoteRequestId.current) setQuoteLoading(false);
       }
     }, 400);
 
     return () => {
       if (debounceTimer.current) clearTimeout(debounceTimer.current);
     };
-  }, [selectedCurrency, currentAmount, isAmountValid, getQuote]);
+  }, [amountText, selectedCurrency, getQuote]);
 
   const foreignAmountDisplay = quote
     ? Number(quote.foreignAmountDisplay ?? 0).toFixed(2)
@@ -154,10 +158,17 @@ export default function WalletScreen() {
   // --- Amount formatting helper ---
   const formatMoney = (value) => Number(value ?? 0).toFixed(2);
 
+  const handleAmountChange = (text) => {
+    // Digits only, strip leading zeros, cap at 7 digits.
+    const digits = text.replace(/\D/g, '');
+    let cleaned = digits.replace(/^0+/, '');
+    if (cleaned.length > 7) cleaned = cleaned.slice(0, 7);
+    setAmountText(cleaned);
+  };
+
   // --- Quick-pick press ---
   const handleQuickAmount = (amount) => {
-    setSelectedQuickAmount(amount);
-    setCustomAmount('');
+    setAmountText(String(amount));
   };
 
   // --- Add Money handler ---
@@ -197,8 +208,7 @@ export default function WalletScreen() {
         })} credited to your wallet`
       );
 
-      setCustomAmount('');
-      setSelectedQuickAmount(null);
+      setAmountText('');
     } catch (error) {
       console.error('Add money failed:', error.status, error.message);
       if (error.code === 'PAYMENT_CANCELLED') {
@@ -231,8 +241,7 @@ export default function WalletScreen() {
           maximumFractionDigits: 2,
         })} credited to your wallet`
       );
-      setCustomAmount('');
-      setSelectedQuickAmount(null);
+      setAmountText('');
     } catch (error) {
       console.error('Add money (confirmed) failed:', error.status, error.message);
       Alert.alert(
@@ -256,6 +265,7 @@ export default function WalletScreen() {
       <ScrollView
         contentContainerStyle={{ paddingBottom: 100 }}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
       >
         {/* Wallet Card */}
         <View style={styles.walletCard}>
@@ -328,35 +338,38 @@ export default function WalletScreen() {
           )}
         </View>
 
-        {/* Amount Section */}
+        {/* Amount Section — custom input first */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Amount to add to wallet (INR)</Text>
-
-          {/* Quick-pick chips */}
-          <View style={styles.amountRow}>
-            {QUICK_AMOUNTS.map((amount) => (
-              <TouchableOpacity
-                key={amount}
-                style={[
-                  styles.amountPill,
-                  selectedQuickAmount === amount && styles.amountPillSelected,
-                ]}
-                onPress={() => handleQuickAmount(amount)}
-              >
-                <Text style={styles.amountText}>₹{amount}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-
-          {/* Custom input */}
+          <Text style={styles.sectionTitle}>Amount to add (INR)</Text>
           <View style={styles.inputContainer}>
             <TextInput
               style={styles.amountInput}
               placeholder="₹ Enter amount"
-              keyboardType="decimal-pad"
-              value={customAmount}
-              onChangeText={setCustomAmount}
+              keyboardType="numeric"
+              value={amountText}
+              onChangeText={handleAmountChange}
             />
+          </View>
+        </View>
+
+        {/* Quick amounts (optional) — compact muted chips below the input */}
+        <View style={styles.section}>
+          <Text style={styles.quickLabel}>Quick amounts (optional)</Text>
+          <View style={styles.quickRow}>
+            {QUICK_AMOUNTS.map((amount) => (
+              <TouchableOpacity
+                key={amount}
+                style={[
+                  styles.quickPill,
+                  amountText === String(amount) && styles.quickPillSelected,
+                ]}
+                onPress={() => handleQuickAmount(amount)}
+              >
+                <Text style={[styles.quickText, amountText === String(amount) && styles.quickTextSelected]}>
+                  ₹{amount}
+                </Text>
+              </TouchableOpacity>
+            ))}
           </View>
         </View>
 
@@ -365,12 +378,12 @@ export default function WalletScreen() {
           <View style={styles.previewCard}>
             <Text style={styles.previewTitle}>Live Preview</Text>
 
-            {quoteLoading ? (
+            {quoteLoading && !quote ? (
               <View style={styles.previewLoading}>
                 <ActivityIndicator color="#FFB800" size="small" />
                 <Text style={styles.previewLoadingText}>Computing quote…</Text>
               </View>
-            ) : quoteError ? (
+            ) : quoteError && !quote ? (
               <View style={styles.previewError}>
                 <Text style={styles.previewErrorText}>
                   Unable to compute quote: {quoteError}
@@ -384,6 +397,12 @@ export default function WalletScreen() {
               </View>
             ) : (
               <>
+                {quoteLoading && (
+                  <View style={styles.previewLoadingStrip}>
+                    <ActivityIndicator color="#FFB800" size="small" />
+                    <Text style={styles.previewLoadingText}>Updating quote…</Text>
+                  </View>
+                )}
                 <View style={styles.previewRow}>
                   <Text style={styles.previewLabel}>You pay</Text>
                   <Text style={styles.previewAmount}>
@@ -426,12 +445,22 @@ export default function WalletScreen() {
         <TouchableOpacity
           style={[
             styles.addButton,
-            !isAmountValid || quoteStale || quoteLoading || addFundsLoading
+            !isAmountValid ||
+              currentAmount < (quote?.minimumAmount ?? 0) ||
+              quoteStale ||
+              quoteLoading ||
+              addFundsLoading
               ? styles.addButtonDisabled
               : null,
           ]}
           onPress={handleAddMoney}
-          disabled={!isAmountValid || quoteStale || quoteLoading || addFundsLoading}
+          disabled={
+            !isAmountValid ||
+            currentAmount < (quote?.minimumAmount ?? 0) ||
+            quoteStale ||
+            quoteLoading ||
+            addFundsLoading
+          }
         >
           {addFundsLoading ? (
             <ActivityIndicator size="small" color="#0A0F2C" />
@@ -655,38 +684,48 @@ const styles = StyleSheet.create({
     color: '#8892A4',
     fontSize: 12,
   },
-  amountRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12,
-    marginBottom: 16,
-  },
-  amountPill: {
-    backgroundColor: '#1E2A45',
-    borderRadius: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderWidth: 1,
-    borderColor: '#FFB80030',
-  },
-  amountPillSelected: {
-    borderColor: '#FFB800',
-    backgroundColor: '#FFB80020',
-  },
-  amountText: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: '600',
-  },
   inputContainer: {
     backgroundColor: '#1E2A45',
-    borderRadius: 16,
-    paddingHorizontal: 16,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
   },
   amountInput: {
     color: '#FFFFFF',
     fontSize: 18,
-    paddingVertical: 14,
+    paddingVertical: 12,
+  },
+  quickLabel: {
+    color: '#8892A4',
+    fontSize: 13,
+    fontWeight: '600',
+    marginBottom: 8,
+  },
+  quickRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 8,
+  },
+  quickPill: {
+    backgroundColor: '#1E2A45',
+    borderRadius: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderColor: '#252B4C',
+  },
+  quickPillSelected: {
+    borderColor: '#FFB800',
+    backgroundColor: '#FFB80020',
+  },
+  quickText: {
+    color: '#8892A4',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  quickTextSelected: {
+    color: '#0A0F2C',
   },
   previewCard: {
     backgroundColor: '#111827',
@@ -709,6 +748,16 @@ const styles = StyleSheet.create({
     color: '#8892A4',
     fontSize: 14,
     marginTop: 8,
+  },
+  previewLoadingStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginBottom: 10,
+    paddingVertical: 8,
+    backgroundColor: '#1E2A45',
+    borderRadius: 8,
   },
   previewError: {
     paddingVertical: 24,

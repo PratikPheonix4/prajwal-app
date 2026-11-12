@@ -448,6 +448,7 @@ router.post('/pay-upi', async (req, res) => {
         merchantName: merchantNameTrimmed,
         inrAmount: amountNum,
         status: 'pending',
+        provider: 'simulated',
         idempotencyKey: idempotencyKeyTrimmed,
         createdAt: now,
         updatedAt: now

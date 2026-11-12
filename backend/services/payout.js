@@ -1,268 +1,116 @@
 /**
- * Payout adapter supporting 'simulated' (default) and 'cashfree' providers.
+ * Payout adapter — simulated provider (default).
  *
- * Provider is selected by PAYOUT_PROVIDER env var (default: 'simulated').
- *
- * Cashfree Payouts v2 flow (validate-then-process):
- *   1. POST /payout/validatePayout   -> transfer_token (single-use, valid 1 hour)
- *   2. POST /payout/transfers        -> process payout using the token
- *   3. GET  /payout/transfers        -> poll transfer status
- *
- * All Cashfree credentials and the base URL are read only from process.env.
- * Secrets are never logged.
+ * Cashfree does not offer UPI payouts in test, so the demo uses a simulated
+ * provider by default. A real provider plugs into this same adapter interface
+ * (validateVpa / payToVpa / getTransferStatus) later.
  *
  * Exports:
- *   PAYOUT_PROVIDER   - 'simulated' | 'cashfree'
- *   validateVpa(vpa)  - { valid, nameAtBank, transferToken }
+ *   PAYOUT_PROVIDER   - 'simulated' (only provider available for now)
+ *   validateVpa(vpa)  - { valid, name }
  *   payToVpa({vpa, amountInr, referenceId})
- *                     - { ok, status, reference, cfTransferId, rawStatus }
- *                       status: 'success' | 'failed' | 'processing'
+ *                     - { status, reference, rawStatus }
+ *                       status: 'success' | 'failed' | 'pending'
  *   getTransferStatus(transferId)
- *                     - { status, cfTransferId, rawStatus, ... }
+ *                     - { status, cfTransferId, rawStatus }
  *   payout(params)    - legacy wrapper: { ok, reference }
  */
 
 export const PAYOUT_PROVIDER = (process.env.PAYOUT_PROVIDER || 'simulated').toLowerCase();
-const API_VERSION = '2024-01-01';
-const REQUEST_TIMEOUT_MS = 10000;
 
-function baseUrl() {
-  let url = (process.env.CASHFREE_PAYOUT_BASE_URL || '').replace(/\/$/, '');
-  if (url && !url.startsWith('http://') && !url.startsWith('https://')) {
-    url = `https://${url}`;
-  }
-  return url;
+// Safety guard: simulated settlement must never run unnoticed against real users.
+if (
+  process.env.NODE_ENV === 'production' &&
+  PAYOUT_PROVIDER === 'simulated' &&
+  process.env.ALLOW_SIMULATED_PAYOUTS !== 'true'
+) {
+  throw new Error(
+    'Refusing to start: simulated payout provider active in production. ' +
+    'Set ALLOW_SIMULATED_PAYOUTS=true to explicitly allow it.'
+  );
 }
 
-function cashfreeAuthHeaders() {
-  return {
-    'x-client-id': process.env.CASHFREE_PAYOUT_CLIENT_ID,
-    'x-client-secret': process.env.CASHFREE_PAYOUT_CLIENT_SECRET,
-    'x-api-version': API_VERSION,
-  };
+if (PAYOUT_PROVIDER === 'simulated') {
+  // eslint-disable-next-line no-console
+  console.warn('Payout provider: SIMULATED — no real money movement occurs.');
 }
 
-function cashfreeJsonHeaders() {
-  return {
-    ...cashfreeAuthHeaders(),
-    'Content-Type': 'application/json',
-  };
+// VPA pattern: name@handle (same validation used by /api/payment/pay-upi).
+const VPA_PATTERN = /^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z][a-zA-Z0-9.\-_]{1,256}$/;
+
+function plausibleMerchantName(vpa) {
+  const handle = String(vpa).split('@')[0] || 'account';
+  return handle.charAt(0).toUpperCase() + handle.slice(1) + ' Merchant';
 }
 
-function requireCashfreeCredentials() {
-  if (PAYOUT_PROVIDER !== 'cashfree') return;
-  const missing = [];
-  if (!process.env.CASHFREE_PAYOUT_CLIENT_ID) missing.push('CASHFREE_PAYOUT_CLIENT_ID');
-  if (!process.env.CASHFREE_PAYOUT_CLIENT_SECRET) missing.push('CASHFREE_PAYOUT_CLIENT_SECRET');
-  if (!process.env.CASHFREE_PAYOUT_BASE_URL) missing.push('CASHFREE_PAYOUT_BASE_URL');
-  if (missing.length > 0) {
-    throw new Error(`Cashfree provider selected but missing env: ${missing.join(', ')}`);
-  }
-}
-
-// Cashfree transfer_id: letters, numbers, underscores only; max 40 chars.
-function sanitizeTransferId(id) {
-  return String(id).replace(/[^A-Za-z0-9_]/g, '_').slice(0, 40);
-}
-
-// Map Cashfree status strings to our internal status.
-function mapCashfreeStatus(rawStatus) {
-  const s = String(rawStatus || '').toUpperCase();
-  if (s === 'SUCCESS' || s === 'COMPLETED') return 'success';
-  if (s === 'FAILED' || s === 'REJECTED' || s === 'REVERSED' || s === 'MANUALLY_REJECTED') return 'failed';
-  // PENDING, RECEIVED, QUEUED, APPROVAL_PENDING -> still processing
-  return 'processing';
-}
-
-async function fetchWithTimeout(url, options = {}, ms = REQUEST_TIMEOUT_MS) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), ms);
-  try {
-    return await fetch(url, { ...options, signal: controller.signal });
-  } catch (error) {
-    if (error.name === 'AbortError') {
-      throw new Error(`Request timed out after ${ms}ms`);
-    }
-    throw error;
-  } finally {
-    clearTimeout(timer);
-  }
-}
+// Track simulated pending transfers so polling can resolve them after ~5s.
+// transferId -> { resolveAt: number }
+const simulatedPending = new Map();
 
 /**
- * Validate a UPI VPA with Cashfree (Validate Payout v2).
- * Returns { valid, nameAtBank, transferToken }.
+ * Validate a UPI VPA in the simulated provider.
+ * Returns { valid, name }.
  */
 export async function validateVpa(vpa) {
   if (!vpa) {
-    return { valid: false, nameAtBank: undefined, transferToken: '' };
+    return { valid: false, name: undefined };
   }
-
-  if (PAYOUT_PROVIDER === 'simulated') {
-    // Simulated sandbox: any VPA validates. Test VPAs mirror Cashfree docs:
-    //   success@upi  -> successful payout
-    //   failure@upi  -> failed payout (handled in payToVpa)
-    return {
-      valid: true,
-      nameAtBank: 'SIMULATED ACCOUNT HOLDER',
-      transferToken: `sim_token_${Date.now()}`,
-    };
+  if (!VPA_PATTERN.test(String(vpa))) {
+    return { valid: false, name: undefined };
   }
-
-  requireCashfreeCredentials();
-
-  const transferId = sanitizeTransferId(`vp_${Date.now()}`);
-  let response;
-  try {
-    response = await fetchWithTimeout(`${baseUrl()}/payout/validatePayout`, {
-      method: 'POST',
-      headers: cashfreeJsonHeaders(),
-      body: JSON.stringify({ transfer_id: transferId, vpa: String(vpa) }),
-    });
-  } catch (error) {
-    throw new Error(`VPA validation request failed: ${error.message}`);
-  }
-
-  if (!response.ok) {
-    const errorData = await response.json().catch(() => ({}));
-    throw new Error(errorData.message || `VPA validation failed: HTTP ${response.status}`);
-  }
-
-  const data = await response.json();
-  return {
-    valid: data.account_status === 'VALID',
-    nameAtBank: data.name_at_bank,
-    transferToken: data.transfer_token || '',
-  };
+  return { valid: true, name: plausibleMerchantName(vpa) };
 }
 
 /**
- * Validate-then-process a UPI payout (Cashfree Payouts v2).
- * Returns { ok, status, reference, cfTransferId, rawStatus }.
- * status: 'success' | 'failed' | 'processing'
+ * Simulate settlement: wait 1–2 seconds, then return a status.
+ *
+ * Test VPAs:
+ *   success@test  -> status 'success'
+ *   failure@test  -> status 'failed'
+ *   pending@test  -> status 'pending', resolves to 'success' on polling after ~5s
+ *   any other valid-format VPA -> status 'success'
+ *
+ * Returns { status, reference, rawStatus } where reference is a 12-digit bank
+ * reference and status is 'success' | 'failed' | 'pending'.
  */
 export async function payToVpa({ vpa, amountInr, referenceId }) {
-  if (PAYOUT_PROVIDER === 'simulated') {
-    // Simulate settlement latency.
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    const reference = `PREF_${Math.random().toString(36).substr(2, 9)}${Date.now()}`;
-    // Cashfree sandbox test VPA: failure@upi -> failed payout.
-    if (String(vpa) === 'failure@upi') {
-      return {
-        ok: false,
-        status: 'failed',
-        reference,
-        cfTransferId: undefined,
-        rawStatus: 'FAILED',
-      };
-    }
-    return {
-      ok: true,
-      status: 'success',
-      reference,
-      cfTransferId: undefined,
-      rawStatus: 'SUCCESS',
-    };
+  // Simulated settlement latency: 1 to 2 seconds.
+  await new Promise((resolve) => setTimeout(resolve, 1000 + Math.random() * 1000));
+
+  // 12-digit bank reference.
+  const reference = String(Math.floor(100000000000 + Math.random() * 900000000000));
+
+  const vpaString = String(vpa);
+
+  if (vpaString === 'failure@test') {
+    return { status: 'failed', reference, rawStatus: 'FAILED' };
   }
 
-  requireCashfreeCredentials();
-
-  const transferId = sanitizeTransferId(referenceId);
-
-  // Step 1: validate VPA to obtain a single-use transfer_token.
-  let validation;
-  try {
-    validation = await validateVpa(vpa);
-  } catch (error) {
-    throw new Error(`VPA validation failed: ${error.message}`);
-  }
-  if (!validation.valid || !validation.transferToken) {
-    return {
-      ok: false,
-      status: 'failed',
-      reference: transferId,
-      cfTransferId: undefined,
-      rawStatus: 'INVALID_VPA',
-    };
+  if (vpaString === 'pending@test') {
+    const transferId = String(referenceId || `sim_${Date.now()}`);
+    simulatedPending.set(transferId, { resolveAt: Date.now() + 5000 });
+    return { status: 'pending', reference, rawStatus: 'PENDING' };
   }
 
-  // Step 2: process the payout using the token. No blind retries.
-  let response;
-  try {
-    response = await fetchWithTimeout(`${baseUrl()}/payout/transfers`, {
-      method: 'POST',
-      headers: cashfreeJsonHeaders(),
-      body: JSON.stringify({
-        transfer_amount: String(amountInr),
-        transfer_id: transferId,
-        transfer_token: validation.transferToken,
-        transfer_mode: 'upi',
-        transfer_remarks: `Payout to ${vpa}`,
-      }),
-    });
-  } catch (error) {
-    throw new Error(`Payout process request failed: ${error.message}`);
-  }
-
-  if (!response.ok) {
-    const errorData = await response.json().catch(() => ({}));
-    throw new Error(errorData.message || `Payout process failed: HTTP ${response.status}`);
-  }
-
-  const data = await response.json();
-  const status = mapCashfreeStatus(data.status);
-  return {
-    ok: status === 'success',
-    status,
-    reference: data.cf_transfer_id || data.transfer_id || transferId,
-    cfTransferId: data.cf_transfer_id,
-    rawStatus: data.status,
-  };
+  // success@test and any other valid-format VPA succeeds.
+  return { status: 'success', reference, rawStatus: 'SUCCESS' };
 }
 
 /**
- * Poll the payout provider for transfer status (Get Transfer Status v2).
+ * Poll the simulated provider for transfer status.
+ * pending@test transfers resolve to 'success' after ~5 seconds.
  */
 export async function getTransferStatus(transferId) {
-  if (PAYOUT_PROVIDER === 'simulated') {
-    return { status: 'success', cfTransferId: undefined, rawStatus: undefined };
+  const id = String(transferId);
+  const pending = simulatedPending.get(id);
+  if (pending) {
+    if (Date.now() >= pending.resolveAt) {
+      simulatedPending.delete(id);
+      return { status: 'success', cfTransferId: id, rawStatus: 'SUCCESS' };
+    }
+    return { status: 'pending', cfTransferId: id, rawStatus: 'PENDING' };
   }
-
-  requireCashfreeCredentials();
-
-  const sanitizedId = sanitizeTransferId(transferId);
-  let response;
-  try {
-    response = await fetchWithTimeout(
-      `${baseUrl()}/payout/transfers?transfer_id=${encodeURIComponent(sanitizedId)}`,
-      {
-        method: 'GET',
-        headers: cashfreeAuthHeaders(),
-      }
-    );
-  } catch (error) {
-    throw new Error(`Transfer status request failed: ${error.message}`);
-  }
-
-  if (response.status === 404) {
-    return { status: 'not_found', cfTransferId: undefined, rawStatus: 'NOT_FOUND' };
-  }
-
-  if (!response.ok) {
-    const errorData = await response.json().catch(() => ({}));
-    throw new Error(errorData.message || `Transfer status failed: HTTP ${response.status}`);
-  }
-
-  const data = await response.json();
-  const status = mapCashfreeStatus(data.status);
-  return {
-    status,
-    cfTransferId: data.cf_transfer_id,
-    rawStatus: data.status,
-    statusDescription: data.status_description,
-    transferAmount: data.transfer_amount,
-    transferUtr: data.transfer_utr,
-  };
+  return { status: 'success', cfTransferId: id, rawStatus: 'SUCCESS' };
 }
 
 /**
@@ -276,7 +124,7 @@ export async function payout(params) {
     referenceId: params.transactionId,
   });
   return {
-    ok: result.ok,
+    ok: result.status === 'success',
     reference: result.reference,
   };
 }

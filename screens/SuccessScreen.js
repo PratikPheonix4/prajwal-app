@@ -283,6 +283,7 @@ export default function SuccessScreen({ route, navigation }) {
             </Text>
             {type === 'merchant' && reference && (
               <>
+                <Text style={styles.successReference}>Settled via sandbox (simulated)</Text>
                 <Text style={styles.successReference}>Reference: {reference}</Text>
                 {newBalance !== undefined && (
                   <Text style={styles.successBalance}>
