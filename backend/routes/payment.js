@@ -1,8 +1,8 @@
 import express from 'express';
 import crypto from 'crypto';
-import { createOrder, verifyPayment, fetchOrder } from '../services/razorpay.js';
+import { createOrder, verifyPayment, fetchOrder, fetchPayment } from '../services/razorpay.js';
 import { PAYOUT_PROVIDER, validateVpa, payToVpa } from '../services/payout.js';
-import { saveTransaction, updateTransaction, getTransactionsByUserId, creditWalletForPayment, db } from '../services/firebase.js';
+import { saveTransaction, updateTransaction, getTransactionsByUserId, creditWalletForPayment, db, getUser, updateUser } from '../services/firebase.js';
 import { buildQuoteData, MAX_TOPUP_AMOUNT, MINIMUM_TOPUP_AMOUNT } from '../services/fx.js';
 import { FieldValue } from 'firebase-admin/firestore';
 const router = express.Router();
@@ -11,6 +11,20 @@ const router = express.Router();
 function generateTransactionId() {
   return `txn_${Math.random().toString(36).substr(2, 9)}${Date.now()}`;
 }
+
+// Server-side createdAt parser: handles Firestore Timestamp, JS Date, ISO string, {seconds,nanoseconds}.
+const toDateServer = (t) => {
+  if (!t) return null;
+  if (t.seconds !== undefined && t.nanoseconds !== undefined) {
+    return new Date(t.seconds * 1000 + t.nanoseconds / 1000000);
+  }
+  if (t instanceof Date) return t;
+  if (typeof t === 'string') {
+    const d = new Date(t);
+    return isNaN(d.getTime()) ? null : d;
+  }
+  return null;
+};
 
 // POST /api/payment/initiate
 router.post('/initiate', async (req, res) => {
@@ -296,6 +310,46 @@ router.post('/verify', async (req, res) => {
       });
     }
 
+    // Fetch the Razorpay payment to capture card details (network + last4 only).
+    // Never store or return a full card number.
+    let cardNetwork = null;
+    let cardLast4 = null;
+    try {
+      const payment = await fetchPayment(razorpayPaymentId);
+      if (payment && payment.card) {
+        cardNetwork = payment.card.network || null;
+        cardLast4 = payment.card.last4 || null;
+      }
+    } catch (fetchError) {
+      console.error('Error fetching Razorpay payment details:', fetchError.message);
+    }
+
+    // Persist card details on the wallet_topup transaction and the user profile.
+    if (txData.type === 'wallet_topup' && (cardNetwork || cardLast4)) {
+      await txRef.update({
+        cardNetwork,
+        cardLast4,
+        updatedAt: new Date().toISOString()
+      });
+      try {
+        const userDoc = await getUser(userId);
+        if (userDoc) {
+          await updateUser(userId, {
+            lastTopupCard: {
+              network: cardNetwork,
+              last4: cardLast4
+            }
+          });
+        }
+      } catch (userError) {
+        console.error('Error storing last top-up card on user profile:', userError.message);
+      }
+    }
+
+    const card = cardNetwork && cardLast4
+      ? { network: cardNetwork, last4: cardLast4 }
+      : null;
+
     res.json({
       success: true,
       message: 'Payment verified and wallet credited',
@@ -304,7 +358,8 @@ router.post('/verify', async (req, res) => {
       newBalance: result.newBalance,
       creditedInr: result.creditedInr,
       foreignAmount: result.foreignAmount,
-      currency: result.currency
+      currency: result.currency,
+      card
     });
   } catch (error) {
     console.error('Error verifying payment:', error);
@@ -375,6 +430,15 @@ router.post('/pay-upi', async (req, res) => {
       .get();
     if (!idemSnap.empty) {
       const existing = idemSnap.docs[0].data();
+      let method = null;
+      try {
+        const userDoc = await getUser(userId);
+        if (userDoc && userDoc.lastTopupCard) {
+          method = userDoc.lastTopupCard;
+        }
+      } catch (methodError) {
+        console.error('Error reading last top-up card:', methodError.message);
+      }
       return res.json({
         success: existing.status === 'success',
         transactionId: idemSnap.docs[0].id,
@@ -382,6 +446,7 @@ router.post('/pay-upi', async (req, res) => {
         amountInr: existing.inrAmount,
         merchantName: existing.merchantName,
         reference: existing.payoutReference || null,
+        method,
         message:
           existing.status === 'success'
             ? 'Payment already processed'
@@ -502,6 +567,17 @@ router.post('/pay-upi', async (req, res) => {
         updatedAt: new Date().toISOString()
       });
 
+      // Include the last top-up card (network + last4 only) for method display.
+      let method = null;
+      try {
+        const userDoc = await getUser(userId);
+        if (userDoc && userDoc.lastTopupCard) {
+          method = userDoc.lastTopupCard;
+        }
+      } catch (methodError) {
+        console.error('Error reading last top-up card:', methodError.message);
+      }
+
       return res.json({
         success: true,
         newBalance,
@@ -509,7 +585,8 @@ router.post('/pay-upi', async (req, res) => {
         merchantName: merchantNameTrimmed,
         reference: payoutResult.reference,
         transactionId: txRef.id,
-        status: 'success'
+        status: 'success',
+        method
       });
     }
 
@@ -664,4 +741,84 @@ router.get('/history', async (req, res) => {
   }
 });
 
+// GET /api/payment/stats
+// Auth required: uid comes from req.uid (verified ID token).
+// Aggregates the user's successful merchant payments into integer paise to avoid
+// floating-point drift, and derives home currency from the most recent successful
+// wallet top-up. Legacy docs without a type are treated conservatively (excluded).
+router.get('/stats', async (req, res) => {
+  try {
+    const userId = req.uid; // From verified token only
+
+    const transactions = await getTransactionsByUserId(userId);
+    const now = new Date();
+
+    let totalPayments = 0;
+    let spentInrPaise = 0; // integer paise, avoids float drift
+    let firstPaymentAt = null; // earliest successful merchant payment
+    const upiIds = new Set(); // distinct merchant UPI IDs paid
+    let mostRecentTopup = null; // { createdAt: Date, currency }
+
+    for (const tx of transactions) {
+      const type = tx.type;
+      const status = tx.status;
+      const createdAt = toDateServer(tx.createdAt);
+
+      // homeCurrency: currency of the user's most recent successful wallet_topup.
+      if (type === 'wallet_topup' && status === 'success' && createdAt) {
+        if (!mostRecentTopup || createdAt > mostRecentTopup.createdAt) {
+          mostRecentTopup = { createdAt, currency: tx.currency };
+        }
+      }
+
+      // Count only successful merchant payments as payments.
+      // Legacy docs without type (or non-merchant types) are excluded conservatively.
+      if (type === 'merchant' && status === 'success') {
+        totalPayments++;
+        const inrAmount = Number(tx.inrAmount) || 0;
+        spentInrPaise += Math.round(inrAmount * 100);
+        if (tx.upiId) upiIds.add(String(tx.upiId));
+        if (createdAt && (!firstPaymentAt || createdAt < firstPaymentAt)) {
+          firstPaymentAt = createdAt;
+        }
+      }
+    }
+
+    const homeCurrency = mostRecentTopup ? mostRecentTopup.currency : null;
+    const spentInr = spentInrPaise / 100;
+
+    // Calendar days from firstPaymentAt to now (inclusive), minimum 1.
+    let calendarDays = 1;
+    if (firstPaymentAt) {
+      const start = new Date(firstPaymentAt.getFullYear(), firstPaymentAt.getMonth(), firstPaymentAt.getDate());
+      const end = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      calendarDays = Math.floor((end - start) / (1000 * 60 * 60 * 24)) + 1;
+      if (calendarDays < 1) calendarDays = 1;
+    }
+
+    const avgDailySpendInr = spentInrPaise / Math.max(1, calendarDays) / 100;
+
+    res.json({
+      success: true,
+      stats: {
+        totalPayments,
+        spentInr,
+        spentInrPaise,
+        avgDailySpendInr,
+        firstPaymentAt: firstPaymentAt ? firstPaymentAt.toISOString() : null,
+        homeCurrency,
+        merchantsPaid: upiIds.size,
+        calendarDays,
+      },
+    });
+  } catch (error) {
+    console.error('Error fetching payment stats:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to fetch payment stats'
+    });
+  }
+});
+
 export default router;
+

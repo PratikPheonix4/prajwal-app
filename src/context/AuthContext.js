@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { onAuthStateChanged, signOut } from 'firebase/auth';
+import { onAuthStateChanged, signOut, signInAnonymously } from 'firebase/auth';
 import { auth } from '../config/firebase';
 
 const AuthContext = createContext(null);
@@ -8,6 +8,7 @@ export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [userProfile, setUserProfile] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [isGuest, setIsGuest] = useState(false);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
@@ -21,6 +22,14 @@ export const AuthProvider = ({ children }) => {
     await signOut(auth);
     setUser(null);
     setUserProfile(null);
+    setIsGuest(false);
+  };
+
+  const signInAsGuest = async () => {
+    const result = await signInAnonymously(auth);
+    setUser(result.user);
+    setLoading(false);
+    setIsGuest(true);
   };
 
   return (
@@ -29,6 +38,9 @@ export const AuthProvider = ({ children }) => {
       userProfile,
       setUserProfile,
       loading,
+      isGuest,
+      setIsGuest,
+      signInAsGuest,
       logout
     }}>
       {children}

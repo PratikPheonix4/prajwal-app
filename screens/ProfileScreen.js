@@ -55,19 +55,22 @@ export default function ProfileScreen() {
 
   const firstLetter = (displayName[0] || 'T').toUpperCase();
 
+  const rawCountry = userData?.country;
+  const countryName = typeof rawCountry === 'string'
+    ? (rawCountry === 'USA' ? 'United States' : rawCountry)
+    : (rawCountry?.name || '');
+
   const countryFlag = {
-    'USA': '🇺🇸', 'United States': '🇺🇸', 'United Kingdom': '🇬🇧',
+    'United States': '🇺🇸', 'United Kingdom': '🇬🇧',
     'European Union': '🇪🇺', 'UAE': '🇦🇪',
     'Singapore': '🇸🇬', 'Australia': '🇦🇺', 'Canada': '🇨🇦',
     'Japan': '🇯🇵', 'Germany': '🇩🇪', 'France': '🇫🇷', 'Italy': '🇮🇹',
     'South Korea': '🇰🇷', 'China': '🇨🇳', 'Russia': '🇷🇺', 'Brazil': '🇧🇷',
     'South Africa': '🇿🇦', 'Thailand': '🇹🇭', 'Malaysia': '🇲🇾',
     'New Zealand': '🇳🇿', 'Other': '🌍'
-  }[userData?.country] || '🌍';
+  }[countryName] || '🌍';
 
-  const countryLabel = userData?.country === 'USA'
-    ? 'United States'
-    : (userData?.country || 'International');
+  const countryLabel = countryName || 'International';
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>

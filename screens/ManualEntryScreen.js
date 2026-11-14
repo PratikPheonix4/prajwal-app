@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BackIcon } from '../components/Icons';
 import { Button } from '../components/UI';
+import KeyboardScreen from '../src/components/KeyboardScreen';
 
 const UPI_SUFFIXES = ['@paytm', '@upi', '@oksbi', '@ybl', '@ibl'];
 
@@ -45,110 +46,102 @@ export default function ManualEntryScreen({ navigation, route }) {
   const isValid = upiId.includes('@') && upiId.trim().length > 0;
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    <KeyboardScreen
       style={styles.container}
+      contentContainerStyle={[styles.content, { paddingTop: insets.top, paddingBottom: insets.bottom + 20 }]}
     >
-      <View style={[styles.content, { paddingTop: insets.top, paddingBottom: insets.bottom + 20 }]}>
-        <ScrollView
-          style={styles.scrollView}
-          keyboardShouldPersistTaps={false}
-          showsVerticalScrollIndicator={false}
-        >
-          {/* Header */}
-          <View style={styles.header}>
-            <TouchableOpacity onPress={() => navigation.goBack()}>
-              <BackIcon />
-            </TouchableOpacity>
-            <Text style={styles.title}>Enter UPI ID</Text>
-          </View>
-
-          {/* Subtitle */}
-          <Text style={styles.subtitle}>Pay any merchant directly</Text>
-
-          {/* Input Card */}
-          <View style={styles.inputCard}>
-            {/* UPI ID Field */}
-            <View style={styles.fieldContainer}>
-              <Text style={styles.fieldLabel}>UPI ID</Text>
-              <TextInput
-                style={[
-                  styles.input,
-                  focusedField === 'upiId' && styles.inputFocused,
-                  error && styles.inputError,
-                ]}
-                value={upiId}
-                onChangeText={setUpiId}
-                placeholder="example@upi or 9876543210@paytm"
-                placeholderTextColor="#8892A4"
-                keyboardType="email-address"
-                autoCapitalize="none"
-                autoCorrect={false}
-                onFocus={() => setFocusedField('upiId')}
-                onBlur={() => setFocusedField(null)}
-              />
-              {error && <Text style={styles.errorText}>{error}</Text>}
-            </View>
-
-            {/* UPI Suffixes */}
-            <View style={styles.suffixContainer}>
-              {UPI_SUFFIXES.map((suffix) => (
-                <TouchableOpacity
-                  key={suffix}
-                  style={styles.suffixPill}
-                  onPress={() => handleSuffixPress(suffix)}
-                >
-                  <Text style={styles.suffixText}>{suffix}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-
-            {/* Merchant Name Field */}
-            <View style={styles.fieldContainer}>
-              <Text style={styles.fieldLabel}>Merchant Name (optional)</Text>
-              <TextInput
-                style={[
-                  styles.input,
-                  focusedField === 'merchantName' && styles.inputFocused,
-                ]}
-                value={merchantName}
-                onChangeText={setMerchantName}
-                placeholder="Shop or person name"
-                placeholderTextColor="#8892A4"
-                onFocus={() => setFocusedField('merchantName')}
-                onBlur={() => setFocusedField(null)}
-              />
-            </View>
-
-            {/* Amount Field */}
-            <View style={styles.fieldContainer}>
-              <Text style={styles.fieldLabel}>Amount (₹)</Text>
-              <TextInput
-                style={[
-                  styles.input,
-                  focusedField === 'amount' && styles.inputFocused,
-                ]}
-                value={amount}
-                onChangeText={setAmount}
-                placeholder="0.00"
-                placeholderTextColor="#8892A4"
-                keyboardType="decimal-pad"
-                onFocus={() => setFocusedField('amount')}
-                onBlur={() => setFocusedField(null)}
-              />
-            </View>
-          </View>
-
-          {/* Proceed Button */}
-          <Button
-            title="Proceed to Pay →"
-            onPress={handleProceed}
-            style={[styles.proceedButton, !isValid && styles.proceedButtonDisabled]}
-            textStyle={!isValid && styles.proceedButtonTextDisabled}
-          />
-        </ScrollView>
+      {/* Header */}
+      <View style={styles.header}>
+        <TouchableOpacity onPress={() => navigation.goBack()}>
+          <BackIcon />
+        </TouchableOpacity>
+        <Text style={styles.title}>Enter UPI ID</Text>
       </View>
-    </KeyboardAvoidingView>
+
+      {/* Subtitle */}
+      <Text style={styles.subtitle}>Pay any merchant directly</Text>
+
+      {/* Input Card */}
+      <View style={styles.inputCard}>
+        {/* UPI ID Field */}
+        <View style={styles.fieldContainer}>
+          <Text style={styles.fieldLabel}>UPI ID</Text>
+          <TextInput
+            style={[
+              styles.input,
+              focusedField === 'upiId' && styles.inputFocused,
+              error && styles.inputError,
+            ]}
+            value={upiId}
+            onChangeText={setUpiId}
+            placeholder="example@upi or 9876543210@paytm"
+            placeholderTextColor="#8892A4"
+            keyboardType="email-address"
+            autoCapitalize="none"
+            autoCorrect={false}
+            onFocus={() => setFocusedField('upiId')}
+            onBlur={() => setFocusedField(null)}
+          />
+          {error && <Text style={styles.errorText}>{error}</Text>}
+        </View>
+
+        {/* UPI Suffixes */}
+        <View style={styles.suffixContainer}>
+          {UPI_SUFFIXES.map((suffix) => (
+            <TouchableOpacity
+              key={suffix}
+              style={styles.suffixPill}
+              onPress={() => handleSuffixPress(suffix)}
+            >
+              <Text style={styles.suffixText}>{suffix}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+
+        {/* Merchant Name Field */}
+        <View style={styles.fieldContainer}>
+          <Text style={styles.fieldLabel}>Merchant Name (optional)</Text>
+          <TextInput
+            style={[
+              styles.input,
+              focusedField === 'merchantName' && styles.inputFocused,
+            ]}
+            value={merchantName}
+            onChangeText={setMerchantName}
+            placeholder="Shop or person name"
+            placeholderTextColor="#8892A4"
+            onFocus={() => setFocusedField('merchantName')}
+            onBlur={() => setFocusedField(null)}
+          />
+        </View>
+
+        {/* Amount Field */}
+        <View style={styles.fieldContainer}>
+          <Text style={styles.fieldLabel}>Amount (₹)</Text>
+          <TextInput
+            style={[
+              styles.input,
+              focusedField === 'amount' && styles.inputFocused,
+            ]}
+            value={amount}
+            onChangeText={setAmount}
+            placeholder="0.00"
+            placeholderTextColor="#8892A4"
+            keyboardType="decimal-pad"
+            onFocus={() => setFocusedField('amount')}
+            onBlur={() => setFocusedField(null)}
+          />
+        </View>
+      </View>
+
+      {/* Proceed Button */}
+      <Button
+        title="Proceed to Pay →"
+        onPress={handleProceed}
+        style={[styles.proceedButton, !isValid && styles.proceedButtonDisabled]}
+        textStyle={!isValid && styles.proceedButtonTextDisabled}
+      />
+    </KeyboardScreen>
   );
 }
 

@@ -1,14 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import {
-  View, Text, StyleSheet, TouchableOpacity, TextInput, ScrollView,
-  Alert, ActivityIndicator, Image, Modal, KeyboardAvoidingView,
-  Platform, Linking,
+  View, Text, StyleSheet, TouchableOpacity, TextInput, Alert, ActivityIndicator, Image, Modal,
+  Linking,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../src/context/AuthContext';
 import { updateProfile } from 'firebase/auth';
 import { auth } from '../src/config/firebase';
 import { getUserProfile, updateUserProfile } from '../services/api';
+import CountryPicker from '../src/components/CountryPicker';
+import { getCurrencyForCountry, COUNTRIES } from '../src/constants/countries';
+import KeyboardScreen from '../src/components/KeyboardScreen';
 
 /* Native photo modules are loaded only when needed, so the app never
    crashes at startup if they are missing in the build you are running. */
@@ -24,44 +26,17 @@ const photoUnavailable = () =>
     'This version of the app does not include the photo picker yet. Update Expo Go or rebuild the app, then try again.'
   );
 
-const COUNTRIES = [
-  { label: '🇺🇸 United States', value: 'USA', currency: 'USD' },
-  { label: '🇬🇧 United Kingdom', value: 'United Kingdom', currency: 'GBP' },
-  { label: '🇪🇺 European Union', value: 'European Union', currency: 'EUR' },
-  { label: '🇦🇪 United Arab Emirates', value: 'UAE', currency: 'AED' },
-  { label: '🇸🇬 Singapore', value: 'Singapore', currency: 'SGD' },
-  { label: '🇦🇺 Australia', value: 'Australia', currency: 'AUD' },
-  { label: '🇨🇦 Canada', value: 'Canada', currency: 'CAD' },
-  { label: '🇯🇵 Japan', value: 'Japan', currency: 'JPY' },
-  { label: '🇩🇪 Germany', value: 'Germany', currency: 'EUR' },
-  { label: '🇫🇷 France', value: 'France', currency: 'EUR' },
-  { label: '🇮🇹 Italy', value: 'Italy', currency: 'EUR' },
-  { label: '🇰🇷 South Korea', value: 'South Korea', currency: 'KRW' },
-  { label: '🇨🇳 China', value: 'China', currency: 'CNY' },
-  { label: '🇷🇺 Russia', value: 'Russia', currency: 'RUB' },
-  { label: '🇧🇷 Brazil', value: 'Brazil', currency: 'BRL' },
-  { label: '🇿🇦 South Africa', value: 'South Africa', currency: 'ZAR' },
-  { label: '🇹🇭 Thailand', value: 'Thailand', currency: 'THB' },
-  { label: '🇲🇾 Malaysia', value: 'Malaysia', currency: 'MYR' },
-  { label: '🇳🇿 New Zealand', value: 'New Zealand', currency: 'NZD' },
-  { label: '🌍 Other', value: 'Other', currency: 'USD' },
-];
-
-const getCurrencyForCountry = (country) =>
-  COUNTRIES.find((c) => c.value === country)?.currency || 'USD';
-
 const EditProfileScreen = ({ navigation }) => {
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
-  const [country, setCountry] = useState('');
+  const [country, setCountry] = useState(null);
   const [passportNumber, setPassportNumber] = useState('');
   const [photo, setPhoto] = useState(null);
   const [kycStatus, setKycStatus] = useState('pending');
   const [saving, setSaving] = useState(false);
-  const [showCountryDropdown, setShowCountryDropdown] = useState(false);
   const [photoSheetOpen, setPhotoSheetOpen] = useState(false);
 
   useEffect(() => {
@@ -73,7 +48,13 @@ const EditProfileScreen = ({ navigation }) => {
             const data = response.user;
             setName(data.name || '');
             setEmail(data.email || user.email || '');
-            setCountry(data.country === 'United States' ? 'USA' : data.country || '');
+            {
+              const savedCountry = data.country || '';
+              const countryObj = savedCountry
+                ? COUNTRIES.find((c) => c.name === (savedCountry === 'USA' ? 'United States' : savedCountry))
+                : null;
+              setCountry(countryObj);
+            }
             setPassportNumber(data.passportNumber || '');
             setPhoto(data.photoURL || null);
             setKycStatus(data.kycStatus || 'pending');
@@ -161,9 +142,10 @@ const EditProfileScreen = ({ navigation }) => {
       setSaving(true);
       const response = await updateUserProfile({
         name: name.trim(),
-        country: country,
+        country: country?.name || '',
+        countryCode: country?.code || '',
         passportNumber: passportNumber.trim(),
-        currency: getCurrencyForCountry(country),
+        currency: getCurrencyForCountry(country?.name || ''),
         photoURL: photo || null,
       });
 
@@ -194,15 +176,10 @@ const EditProfileScreen = ({ navigation }) => {
   const firstLetter = (displayName[0] || 'T').toUpperCase();
 
   return (
-    <KeyboardAvoidingView
-      style={[styles.container, { paddingTop: insets.top }]}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-    >
-      <ScrollView
-        style={styles.scrollView}
+    <>
+      <KeyboardScreen
+        style={[styles.container, { paddingTop: insets.top }]}
         contentContainerStyle={[styles.scrollViewContent, { paddingBottom: insets.bottom + 40 }]}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
       >
         {/* Header */}
         <View style={styles.header}>
@@ -280,39 +257,7 @@ const EditProfileScreen = ({ navigation }) => {
           {/* Country Selector */}
           <View style={styles.inputGroup}>
             <Text style={styles.label}>Country *</Text>
-            <TouchableOpacity
-              style={[styles.input, styles.selectRow]}
-              activeOpacity={0.8}
-              onPress={() => setShowCountryDropdown(!showCountryDropdown)}
-            >
-              <Text style={styles.selectText} numberOfLines={1}>
-                {COUNTRIES.find((c) => c.value === country)?.label || 'Select your country'}
-              </Text>
-              <Text style={styles.chevron}>{showCountryDropdown ? '▲' : '▼'}</Text>
-            </TouchableOpacity>
-
-            {showCountryDropdown && (
-              <View style={styles.dropdown}>
-                <ScrollView nestedScrollEnabled showsVerticalScrollIndicator={false}>
-                  {COUNTRIES.map((item) => (
-                    <TouchableOpacity
-                      key={item.value}
-                      style={[
-                        styles.dropdownRow,
-                        country === item.value && styles.dropdownRowActive,
-                      ]}
-                      onPress={() => {
-                        setCountry(item.value);
-                        setShowCountryDropdown(false);
-                      }}
-                    >
-                      <Text style={styles.dropdownText}>{item.label}</Text>
-                      {country === item.value && <Text style={styles.check}>✓</Text>}
-                    </TouchableOpacity>
-                  ))}
-                </ScrollView>
-              </View>
-            )}
+            <CountryPicker value={country} onChange={setCountry} />
           </View>
 
           {/* Passport Number */}
@@ -378,7 +323,7 @@ const EditProfileScreen = ({ navigation }) => {
             </>
           )}
         </View>
-      </ScrollView>
+      </KeyboardScreen>
 
       {/* Photo options sheet */}
       <Modal
@@ -413,7 +358,7 @@ const EditProfileScreen = ({ navigation }) => {
           </TouchableOpacity>
         </View>
       </Modal>
-    </KeyboardAvoidingView>
+    </>
   );
 };
 
@@ -539,49 +484,6 @@ const styles = StyleSheet.create({
     color: '#8892A4',
     fontSize: 12,
     marginTop: 6,
-  },
-  selectRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  selectText: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    flex: 1,
-    marginRight: 12,
-  },
-  chevron: {
-    color: '#FFB800',
-    fontSize: 14,
-  },
-  dropdown: {
-    backgroundColor: '#1A2235',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#FFB800',
-    marginTop: 8,
-    maxHeight: 280,
-    overflow: 'hidden',
-  },
-  dropdownRow: {
-    padding: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: '#252B4C',
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  dropdownRowActive: {
-    backgroundColor: '#FFB80015',
-  },
-  dropdownText: {
-    color: '#FFFFFF',
-    fontSize: 15,
-  },
-  check: {
-    color: '#FFB800',
-    fontSize: 16,
   },
   kycCard: {
     backgroundColor: '#1A2235',

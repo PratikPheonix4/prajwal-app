@@ -22,6 +22,7 @@
         "backgroundColor": "#ffffff"
       },
       "edgeToEdgeEnabled": true,
+      "softwareKeyboardLayoutMode": "pan",
       "package": "com.prajwal.app",
       "versionCode": 1
     },
@@ -34,7 +35,8 @@
       }
     },
     "plugins": [
-      "expo-font"
+      "expo-font",
+      ["rn-mrz-scanner", { "cameraPermissionText": "PRAJWAL needs the camera to scan your passport for KYC verification" }]
     ]
   }
 }

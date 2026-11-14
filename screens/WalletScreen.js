@@ -12,9 +12,12 @@ import {
   Dimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useNavigation } from '@react-navigation/native';
 import { useApp } from '../context/AppContext';
+import { useAuth } from '../src/context/AuthContext';
 import { getLiveRates } from '../services/api';
 import TransactionRow from '../components/TransactionRow';
+import KeyboardScreen from '../src/components/KeyboardScreen';
 
 const { height: screenHeight } = Dimensions.get('window');
 
@@ -27,6 +30,8 @@ export default function WalletScreen() {
     refresh,
     getQuote,
   } = useApp();
+  const { isGuest } = useAuth();
+  const navigation = useNavigation();
   const insets = useSafeAreaInsets();
 
   // --- Form state (single source of truth) ---
@@ -173,6 +178,17 @@ export default function WalletScreen() {
 
   // --- Add Money handler ---
   const handleAddMoney = async () => {
+    // Guests (and any user without completed KYC) must verify their passport
+    // before they can add money to the wallet.
+    if (isGuest) {
+      Alert.alert(
+        'Verify your passport first',
+        'To add money, please complete passport KYC verification.'
+      );
+      navigation.navigate('PassportScan');
+      return;
+    }
+
     if (!isAmountValid) {
       Alert.alert('Error', 'Please enter a valid amount');
       return;
@@ -261,11 +277,10 @@ export default function WalletScreen() {
   const toggleActivitySheet = () => setShowActivitySheet((prev) => !prev);
 
   return (
-    <View style={{ flex: 1, backgroundColor: '#0A0F2C', paddingTop: insets.top }}>
-      <ScrollView
+    <>
+      <KeyboardScreen
+        style={{ flex: 1, backgroundColor: '#0A0F2C', paddingTop: insets.top }}
         contentContainerStyle={{ paddingBottom: 100 }}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
       >
         {/* Wallet Card */}
         <View style={styles.walletCard}>
@@ -468,7 +483,7 @@ export default function WalletScreen() {
             <Text style={styles.addButtonText}>ADD MONEY</Text>
           )}
         </TouchableOpacity>
-      </ScrollView>
+      </KeyboardScreen>
 
       {/* Fixed activity-sheet trigger (bottom right) */}
       <View style={[styles.fabContainer, { bottom: 24 + insets.bottom }]}>
@@ -560,7 +575,7 @@ export default function WalletScreen() {
           </View>
         </View>
       </Modal>
-    </View>
+    </>
   );
 }
 

@@ -1,6 +1,6 @@
 // TODO: Replace with your actual backend URL
 const BASE_URL = __DEV__
-  ? 'http://192.168.1.36:3000'
+  ? 'http://192.168.1.33:3000'
   : 'https://prajwal-backend.railway.app'; // Common Android emulator IP for localhost
 // For iOS simulator: 'http://localhost:3000'
 // For web: 'http://localhost:3000'
@@ -37,6 +37,23 @@ async function handleErrorResponse(response) {
   const error = new Error(errorData.message || `HTTP error! status: ${response.status}`);
   error.status = response.status;
   throw error;
+}
+
+// Per-endpoint 429 cooldowns. When an endpoint returns 429 we remember the
+// Retry-After (seconds) and refuse to re-fetch until it elapses. This avoids
+// retry loops and lets the UI keep showing last good values.
+const cooldowns = new Map(); // url -> { until: number }
+
+function setCooldown(url, retryAfterSeconds) {
+  const seconds = Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0
+    ? retryAfterSeconds
+    : 60;
+  cooldowns.set(url, { until: Date.now() + seconds * 1000 });
+}
+
+function isCoolingDown(url) {
+  const entry = cooldowns.get(url);
+  return Boolean(entry && Date.now() < entry.until);
 }
 
 export const getLiveRates = async () => {
@@ -163,6 +180,45 @@ export const getPaymentHistory = async () => {
   }
 };
 
+/**
+ * Fetch payment stats for the current user from the backend.
+ * Returns { success, stats: { totalPayments, spentInr, avgDailySpendInr,
+ * firstPaymentAt, homeCurrency, merchantsPaid, ... } }.
+ */
+export const getStats = async () => {
+  const url = `${BASE_URL}/api/payment/stats`;
+
+  // Respect the 429 cooldown: don't even hit the network while cooling down.
+  if (isCoolingDown(url)) {
+    return { success: false, rateLimited: true };
+  }
+
+  try {
+    const headers = await getAuthHeaders();
+    const response = await fetch(url, {
+      method: 'GET',
+      headers,
+    });
+
+    if (response.status === 429) {
+      // Read Retry-After if present, set a cooldown, and return a rate-limited
+      // result instead of throwing — the UI keeps last good values, no banner.
+      const retryAfter = parseInt(response.headers.get('retry-after') || '60', 10);
+      setCooldown(url, retryAfter);
+      return { success: false, rateLimited: true };
+    }
+
+    if (!response.ok) {
+      await handleErrorResponse(response);
+    }
+
+    return await response.json();
+  } catch (error) {
+    console.error('Error fetching payment stats:', error);
+    throw error;
+  }
+};
+
 export const getUserProfile = async () => {
   try {
     const headers = await getAuthHeaders();
@@ -218,6 +274,32 @@ export const createUserProfile = async (profileData) => {
     return await response.json();
   } catch (error) {
     console.error('Error creating user profile:', error);
+    throw error;
+  }
+};
+
+/**
+ * Submit confirmed KYC passport fields to the backend.
+ * POST /api/kyc/passport — uid is taken from the Bearer token by the server,
+ * never from the client body.
+ * Returns the backend JSON response (success, kycStatus, passportNumberLast4, ...).
+ */
+export const submitKycPassport = async (kycData) => {
+  try {
+    const headers = await getAuthHeaders();
+    const response = await fetch(`${BASE_URL}/api/kyc/passport`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(kycData),
+    });
+
+    if (!response.ok) {
+      await handleErrorResponse(response);
+    }
+
+    return await response.json();
+  } catch (error) {
+    console.error('Error submitting KYC passport:', error);
     throw error;
   }
 };

@@ -1,9 +1,12 @@
-import React, { useEffect, useRef, useMemo } from 'react';
+import React, { useEffect, useRef, useState, useMemo } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
   Animated, Dimensions
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as Sharing from 'expo-sharing';
+import Share from 'react-native-share';
+import { captureRef } from 'react-native-view-shot';
 import { ShareIcon, BackIcon } from '../components/Icons';
 import { Button } from '../components/UI';
 import * as Haptics from 'expo-haptics';
@@ -12,6 +15,7 @@ import { useApp } from '../context/AppContext';
 const { width, height } = Dimensions.get('window');
 
 const CONFETTI_COLORS = ['#FFB800', '#4A9EFF', '#FFFFFF', '#FF6B6B', '#69DB7C', '#FFE566'];
+
 
 const useConfettiParticles = (count = 20) => {
   const particles = useMemo(() => {
@@ -81,10 +85,17 @@ export default function SuccessScreen({ route, navigation }) {
     transactionId,
     status,
     newBalance,
-    type = 'merchant'
+    type = 'merchant',
+    method,
+    dateTime,
+    upiId,
+    currency,
+    inrAmount,
   } = route.params;
   const { deductBalance } = useApp();
   const hasDeducted = useRef(false);
+  const receiptRef = useRef(null);
+  const [isCapturing, setIsCapturing] = useState(false);
 
   // Animated values
   const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -196,8 +207,80 @@ export default function SuccessScreen({ route, navigation }) {
     }, 400);
   }, []);
 
-  const handleShare = () => {
-    alert('Share receipt functionality coming soon!');
+  const handleShare = async () => {
+    if (!receiptRef.current) {
+      console.error('receiptRef.current is null at share time');
+      // Fallback: React Native Share with plain-text receipt.
+      try {
+        await Share.open({
+          title: 'PRAJWAL Payment Receipt',
+          message: buildPlainTextReceipt(),
+        });
+      } catch (shareError) {
+        console.error('Share receipt fallback failed:', shareError.message);
+      }
+      return;
+    }
+
+    // Hide the Share button during capture so it doesn't appear in the screenshot.
+    setIsCapturing(true);
+    // Wait for layout to settle after isCapturing toggles before capturing.
+    // Two chained requestAnimationFrame calls to be safe on Android view flattening.
+    await new Promise((resolve) => {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(resolve);
+      });
+    });
+
+    try {
+      const uri = await captureRef(receiptRef.current, { format: 'png', quality: 0.8 });
+      const isAvailable = await Sharing.isAvailableAsync();
+      if (isAvailable) {
+        await Sharing.shareAsync(uri, { mimeType: 'image/png' });
+        return;
+      }
+      console.error('Sharing not available on this device');
+    } catch (captureError) {
+      console.error('Receipt capture failed:', captureError.message);
+    } finally {
+      setIsCapturing(false);
+    }
+
+    // Fallback: React Native Share with plain-text receipt.
+    try {
+      await Share.open({
+        title: 'PRAJWAL Payment Receipt',
+        message: buildPlainTextReceipt(),
+      });
+    } catch (shareError) {
+      console.error('Share receipt fallback failed:', shareError.message);
+    }
+  };
+
+  const buildPlainTextReceipt = () => {
+    const lines = [
+      'PRAJWAL — Payment Receipt',
+      '-------------------------',
+      `Status: ${status ? String(status).charAt(0).toUpperCase() + String(status).slice(1) : '—'}`,
+      `Date / Time: ${dateTime || getCurrentTime()}`,
+      `Transaction ID: #${transactionId || '—'}`,
+      `Merchant: ${merchant?.name || '—'}`,
+      `Method: ${method ? `Wallet (funded by ${method.network} •••• ${method.last4})` : 'Wallet'}`,
+      `Amount: ${formatAmount(amount, currency || 'INR')}`,
+      inrAmount != null ? `Amount (INR): ${formatAmount(inrAmount, 'INR')}` : null,
+      '',
+      'PRAJWAL — Secure Payments',
+    ].filter(Boolean).join('\n');
+    return lines;
+  };
+
+  const formatAmount = (val, cur) => {
+    const num = Number(val ?? 0);
+    if (!Number.isFinite(num)) return '—';
+    if (cur === 'INR') {
+      return '₹' + num.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+    return num.toFixed(2) + ' ' + cur;
   };
 
   const handleBackToHome = () => {
@@ -213,7 +296,7 @@ export default function SuccessScreen({ route, navigation }) {
   };
 
   return (
-    <View style={[styles.container, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+    <View ref={receiptRef} collapsable={false} style={[styles.container, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
       <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
         {/* Confetti container - positioned at center screen */}
         <View style={styles.confettiContainer}>
@@ -283,7 +366,6 @@ export default function SuccessScreen({ route, navigation }) {
             </Text>
             {type === 'merchant' && reference && (
               <>
-                <Text style={styles.successReference}>Settled via sandbox (simulated)</Text>
                 <Text style={styles.successReference}>Reference: {reference}</Text>
                 {newBalance !== undefined && (
                   <Text style={styles.successBalance}>
@@ -315,11 +397,11 @@ export default function SuccessScreen({ route, navigation }) {
                 <Text style={styles.detailLabel}>Time</Text>
                 <Text style={styles.detailValue}>Today, {getCurrentTime()}</Text>
               </View>
-              <View style={[styles.detailRow, { marginBottom: 0 }]}>
-                <View style={styles.detailRow}>
-                  <Text style={styles.detailLabel}>Method</Text>
-                  <Text style={styles.detailValue}>International Card •••• 4521</Text>
-                </View>
+              <View style={[styles.detailRow, { marginBottom: 0, gap: 16 }]}>
+                <Text style={styles.detailLabel}>Method</Text>
+                <Text style={[styles.detailValue, { flex: 1, textAlign: 'right' }]}>
+                  {method ? `Wallet (funded by ${method.network} •••• ${method.last4})` : 'Wallet'}
+                </Text>
               </View>
             </View>
           </Animated.View>
@@ -334,13 +416,15 @@ export default function SuccessScreen({ route, navigation }) {
               },
             ]}
           >
-            <TouchableOpacity
-              style={styles.shareButton}
-              onPress={handleShare}
-            >
-              <ShareIcon size={20} />
-              <Text style={styles.shareButtonText}>Share Receipt</Text>
-            </TouchableOpacity>
+            {!isCapturing && (
+              <TouchableOpacity
+                style={styles.shareButton}
+                onPress={handleShare}
+              >
+                <ShareIcon size={20} />
+                <Text style={styles.shareButtonText}>Share Receipt</Text>
+              </TouchableOpacity>
+            )}
 
             <Button
               title="Back to Home"

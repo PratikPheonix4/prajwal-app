@@ -74,7 +74,7 @@ const ShieldIllustration = () => (
   </View>
 );
 
-export default function OnboardingScreen({ navigation, route }) {
+export default function OnboardingScreen({ navigation, route, onComplete }) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const insets = useSafeAreaInsets();
   const flatListRef = useRef(null);
@@ -179,7 +179,7 @@ export default function OnboardingScreen({ navigation, route }) {
       } else {
         // Fallback to original behavior
         await AsyncStorage.setItem('hasSeenOnboarding', 'true');
-        navigation.replace('MainTabs');
+        onComplete?.();
       }
     }
   };
@@ -191,7 +191,7 @@ export default function OnboardingScreen({ navigation, route }) {
     } else {
       // Fallback to original behavior
       await AsyncStorage.setItem('hasSeenOnboarding', 'true');
-      navigation.replace('MainTabs');
+      onComplete?.();
     }
   };
 

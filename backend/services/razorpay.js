@@ -43,4 +43,13 @@ export const fetchOrder = async (orderId) => {
   }
 };
 
+export const fetchPayment = async (paymentId) => {
+  try {
+    return await razorpay.payments.fetch(paymentId);
+  } catch (error) {
+    console.error('Error fetching payment from Razorpay:', error);
+    return null;
+  }
+};
+
 export default razorpay;

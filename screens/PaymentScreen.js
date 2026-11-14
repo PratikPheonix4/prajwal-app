@@ -1,26 +1,16 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
-  ScrollView,
   ActivityIndicator,
   Alert,
   TextInput,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp } from '../context/AppContext';
-import { getLiveRates } from '../services/api';
-
-const CURRENCIES = [
-  { code: 'USD', flag: '🇺🇸' },
-  { code: 'GBP', flag: '🇬🇧' },
-  { code: 'EUR', flag: '🇪🇺' },
-  { code: 'AED', flag: '🇦🇪' },
-  { code: 'SGD', flag: '🇸🇬' },
-  { code: 'AUD', flag: '🇦🇺' },
-];
+import KeyboardScreen from '../src/components/KeyboardScreen';
 
 export default function PaymentScreen({ route, navigation }) {
   const insets = useSafeAreaInsets();
@@ -34,37 +24,10 @@ export default function PaymentScreen({ route, navigation }) {
 
   const [amount, setAmount] = useState(route.params?.amount || '500');
   const [paymentLoading, setPaymentLoading] = useState(false);
-  const [selectedCurrency, setSelectedCurrency] = useState('USD');
-  const [rates, setRates] = useState(null);
-  const [ratesLoading, setRatesLoading] = useState(true);
 
   // Idempotency key for this payment attempt. Regenerated on each new attempt
   // so a retry after failure is treated as a fresh payment.
   const idempotencyKey = useCallback(() => `upi_${Math.random().toString(36).substr(2, 12)}_${Date.now()}`, []);
-
-  useEffect(() => {
-    const fetchRates = async () => {
-      try {
-        const data = await getLiveRates();
-        setRates(data.rates);
-      } catch (error) {
-        console.error('Failed to fetch rates:', error);
-      } finally {
-        setRatesLoading(false);
-      }
-    };
-    fetchRates();
-  }, []);
-
-  const currentRate = rates ? rates[selectedCurrency] : null;
-
-  const convertedAmount = currentRate && amount
-    ? (parseFloat(amount) * currentRate.withFee).toFixed(2)
-    : '...';
-
-  const displayRate = currentRate
-    ? (1 / currentRate.rate).toFixed(2)
-    : '...';
 
   const handlePayment = async () => {
     const amountNum = parseFloat(amount);
@@ -117,7 +80,10 @@ export default function PaymentScreen({ route, navigation }) {
   };
 
   return (
-    <View style={[styles.container, { paddingTop: insets.top }]}>
+    <KeyboardScreen
+      style={[styles.container, { paddingTop: insets.top }]}
+      contentContainerStyle={{ paddingBottom: insets.bottom + 16, paddingHorizontal: 20 }}
+    >
       {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
@@ -129,8 +95,7 @@ export default function PaymentScreen({ route, navigation }) {
         </View>
       </View>
 
-      <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
-        {/* Merchant Card */}
+      {/* Merchant Card */}
         <View style={styles.merchantCard}>
           <View style={styles.merchantIcon}>
             <Text style={styles.merchantIconText}>🏪</Text>
@@ -161,70 +126,8 @@ export default function PaymentScreen({ route, navigation }) {
           <Text style={styles.hint}>No fee on UPI scans. Amount debited from your wallet.</Text>
         </View>
 
-        {/* Currency Selector */}
-        <View style={styles.currencySection}>
-          <Text style={styles.label}>Select Your Currency</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            <View style={styles.currencyRow}>
-              {CURRENCIES.map((currency) => (
-                <TouchableOpacity
-                  key={currency.code}
-                  style={[
-                    styles.currencyPill,
-                    selectedCurrency === currency.code && styles.currencyPillActive,
-                  ]}
-                  onPress={() => setSelectedCurrency(currency.code)}
-                >
-                  <Text style={styles.currencyFlag}>{currency.flag}</Text>
-                  <Text style={[
-                    styles.currencyCode,
-                    selectedCurrency === currency.code && styles.currencyCodeActive,
-                  ]}>
-                    {currency.code}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          </ScrollView>
-        </View>
-
-        {/* Conversion Card (informational only — not sent to backend) */}
-        <View style={styles.conversionCard}>
-          {ratesLoading ? (
-            <ActivityIndicator color="#FFB800" size="small" />
-          ) : (
-            <>
-              <View style={styles.conversionRow}>
-                <Text style={styles.conversionLabel}>You pay</Text>
-                <Text style={styles.conversionAmount}>
-                  {convertedAmount} {selectedCurrency}
-                </Text>
-              </View>
-              <Text style={styles.conversionArrow}>→</Text>
-              <View style={styles.conversionRow}>
-                <Text style={styles.conversionLabel}>They receive</Text>
-                <Text style={styles.conversionAmount}>
-                  {parseFloat(amount || 0).toFixed(2)} INR
-                </Text>
-              </View>
-              <View style={styles.divider} />
-              <Text style={styles.rateText}>
-                Rate: 1 {selectedCurrency} = ₹{displayRate} INR
-              </Text>
-              <Text style={styles.rateText}>
-                PRAJWAL fee: {currentRate ? (parseFloat(amount || 0) * currentRate.rate * 0.017).toFixed(2) : '...'} INR (1.7%)
-              </Text>
-              <Text style={styles.rateTextBold}>
-                Total: {convertedAmount} {selectedCurrency}
-              </Text>
-            </>
-          )}
-        </View>
-
-      </ScrollView>
-
       {/* Pay Button */}
-      <View style={[styles.payButtonContainer, { paddingBottom: insets.bottom + 16 }]}>
+      <View style={styles.payButtonContainer}>
         <TouchableOpacity
           style={[
             styles.payButton,
@@ -242,7 +145,7 @@ export default function PaymentScreen({ route, navigation }) {
           )}
         </TouchableOpacity>
       </View>
-    </View>
+    </KeyboardScreen>
   );
 }
 
@@ -325,83 +228,6 @@ const styles = StyleSheet.create({
   },
   amountSection: {
     marginBottom: 20,
-  },
-  currencySection: {
-    marginBottom: 20,
-  },
-  currencyRow: {
-    flexDirection: 'row',
-    gap: 8,
-    paddingVertical: 4,
-  },
-  currencyPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#1A2235',
-    borderRadius: 20,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderWidth: 1,
-    borderColor: '#252B4C',
-    gap: 6,
-  },
-  currencyPillActive: {
-    backgroundColor: '#FFB800',
-    borderColor: '#FFB800',
-  },
-  currencyFlag: {
-    fontSize: 16,
-  },
-  currencyCode: {
-    color: '#8892A4',
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  currencyCodeActive: {
-    color: '#0A0F2C',
-  },
-  conversionCard: {
-    backgroundColor: '#1A2235',
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 20,
-  },
-  conversionRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  conversionLabel: {
-    color: '#8892A4',
-    fontSize: 14,
-  },
-  conversionAmount: {
-    color: '#FFFFFF',
-    fontSize: 18,
-    fontWeight: '700',
-  },
-  conversionArrow: {
-    color: '#FFB800',
-    fontSize: 20,
-    textAlign: 'center',
-    marginVertical: 8,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: '#252B4C',
-    marginVertical: 10,
-  },
-  rateText: {
-    color: '#8892A4',
-    fontSize: 12,
-    marginBottom: 2,
-  },
-  rateTextBold: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '700',
-    marginTop: 4,
   },
   label: {
     color: '#8892A4',

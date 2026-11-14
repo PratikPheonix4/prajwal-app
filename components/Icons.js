@@ -157,3 +157,4 @@ export const PrajwalLogo = ({ size = 40, color = '#FFB800' }) => (
     <Path d="M12 20L18 26L28 14" stroke={color} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
   </Svg>
 );
+
